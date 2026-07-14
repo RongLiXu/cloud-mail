@@ -150,5 +150,6 @@ export const verifyRecordType = {
 
 export const isDel = {
 	DELETE: 1,
+	SPAM: 2,
 	NORMAL: 0
 }

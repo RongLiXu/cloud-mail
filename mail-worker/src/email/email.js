@@ -11,6 +11,7 @@ import roleService from '../service/role-service';
 import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
+import spamDetector from '../utils/spam-detector';
 
 export async function email(message, env, ctx) {
 
@@ -26,11 +27,17 @@ export async function email(message, env, ctx) {
 			ruleType,
 			r2Domain,
 			noRecipient,
+			noRecipientAllowFilter,
+			noRecipientDenyFilter,
+			noRecipientBlockPatterns,
 			blackSubject,
 			blackContent,
 			blackFrom,
 			aiCode,
-			aiCodeFilter
+			aiCodeFilter,
+			spamKeywords,
+			spamDomains,
+			adPatterns
 		} = await settingService.query({ env });
 
 		if (receive === settingConst.receive.CLOSE) {
@@ -57,11 +64,63 @@ export async function email(message, env, ctx) {
 			return;
 		}
 
+		//发件人和收件人相同：通过WebUI发送的站内邮件不经过此入口，因此这里的自发自收一定是伪造/垃圾邮件
+		if (email.from.address && email.from.address.toLowerCase() === message.to.toLowerCase()) {
+			message.setReject('Self-sending is not allowed');
+			return;
+		}
+
+		//垃圾邮件检测：检测到的邮件标记为SPAM，存入垃圾箱，不转发到TG/其他邮箱
+		const spamResult = spamDetector.detectSpam(email, {
+			keywords: spamKeywords,
+			domains: spamDomains,
+			patterns: adPatterns
+		});
+		const isSpam = spamResult.isSpam;
+
 		const account = await accountService.selectByEmailIncludeDel({ env: env }, message.to);
 
-		if (!account && noRecipient === settingConst.noRecipient.CLOSE) {
-			message.setReject('Recipient not found');
-			return;
+		if (!account) {
+			if (noRecipient === settingConst.noRecipient.CLOSE) {
+				message.setReject('Recipient not found');
+				return;
+			}
+			// 无人收件开启，检查收件地址白名单/黑名单
+			const toLocal = emailUtils.getName(message.to).toLowerCase();
+			if (noRecipientAllowFilter && noRecipientAllowFilter.length > 0) {
+				// 白名单不为空：仅允许匹配的地址前缀
+				const matched = noRecipientAllowFilter.some(prefix =>
+					toLocal.startsWith(prefix.toLowerCase()) || toLocal === prefix.toLowerCase()
+				);
+				if (!matched) {
+					message.setReject('Recipient not in allowlist');
+					return;
+				}
+			} else if (noRecipientDenyFilter && noRecipientDenyFilter.length > 0) {
+				// 白名单为空，黑名单不为空：拒绝匹配的地址前缀
+				const blocked = noRecipientDenyFilter.some(prefix =>
+					toLocal.startsWith(prefix.toLowerCase()) || toLocal === prefix.toLowerCase()
+				);
+				if (blocked) {
+					message.setReject('Recipient in denylist');
+					return;
+				}
+			}
+			// 检查收件地址格式拦截规则（防止利用别名/点号/加号等生成无限变体地址）
+			if (noRecipientBlockPatterns && noRecipientBlockPatterns.length > 0) {
+				if (noRecipientBlockPatterns.includes('contains_dot') && toLocal.includes('.')) {
+					message.setReject('Recipient with dot pattern blocked');
+					return;
+				}
+				if (noRecipientBlockPatterns.includes('contains_plus') && toLocal.includes('+')) {
+					message.setReject('Recipient with plus pattern blocked');
+					return;
+				}
+				if (noRecipientBlockPatterns.includes('contains_hyphen') && toLocal.includes('-')) {
+					message.setReject('Recipient with hyphen pattern blocked');
+					return;
+				}
+			}
 		}
 
 		let userRow = {}
@@ -111,7 +170,7 @@ export async function email(message, env, ctx) {
 			messageId: email.messageId,
 			userId: account ? account.userId : 0,
 			accountId: account ? account.accountId : 0,
-			isDel: isDel.DELETE,
+			isDel: isSpam ? isDel.SPAM : isDel.NORMAL,
 			status: emailConst.status.SAVING
 		};
 
@@ -144,8 +203,17 @@ export async function email(message, env, ctx) {
 			console.error(e);
 		}
 
-		emailRow = await emailService.completeReceive({ env }, account ? emailConst.status.RECEIVE : emailConst.status.NOONE, emailRow.emailId);
+		emailRow = await emailService.completeReceive(
+			{ env },
+			account ? emailConst.status.RECEIVE : emailConst.status.NOONE,
+			emailRow.emailId,
+			isSpam ? isDel.SPAM : isDel.NORMAL
+		);
 
+		//垃圾邮件不转发到TG和其他邮箱
+		if (isSpam) {
+			return;
+		}
 
 		if (ruleType === settingConst.ruleType.RULE) {
 

@@ -18,12 +18,15 @@ const exclude = [
 	'/public/genToken',
 	'/telegram',
 	'/test',
-	'/oauth'
+	'/oauth/'
 ];
 
 const requirePerms = [
 	'/email/send',
 	'/email/delete',
+	'/spam/restore',
+	'/spam/delete',
+	'/spam/empty',
 	'/account/list',
 	'/account/delete',
 	'/account/add',
@@ -46,6 +49,7 @@ const requirePerms = [
 	'/setting/set',
 	'/setting/query',
 	'/setting/setBlacklist',
+	'/setting/setSpamConfig',
 	'/user/delete',
 	'/user/setPwd',
 	'/user/setStatus',
@@ -69,7 +73,7 @@ const requirePerms = [
 ];
 
 const premKey = {
-	'email:delete': ['/email/delete'],
+	'email:delete': ['/email/delete', '/spam/delete', '/spam/empty', '/spam/restore'],
 	'email:send': ['/email/send'],
 	'account:add': ['/account/add'],
 	'account:query': ['/account/list', '/account/archive', '/account/setTags'],
@@ -89,7 +93,7 @@ const premKey = {
 	'all-email:query': ['/allEmail/list','/allEmail/latest'],
 	'all-email:delete': ['/allEmail/delete','/allEmail/batchDelete'],
 	'setting:query': ['/setting/query', '/backup/config', '/backup/export', '/backup/test-connection'],
-	'setting:set': ['/setting/set', '/setting/setBackground','/setting/deleteBackground','/setting/setBlacklist', '/backup/config', '/backup/push', '/backup/pull'],
+	'setting:set': ['/setting/set', '/setting/setBackground','/setting/deleteBackground','/setting/setBlacklist','/setting/setSpamConfig', '/backup/config', '/backup/push', '/backup/pull'],
 	'analysis:query': ['/analysis/echarts'],
 	'reg-key:add': ['/regKey/add'],
 	'reg-key:query': ['/regKey/list','/regKey/history'],

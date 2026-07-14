@@ -26,11 +26,11 @@ const loginService = {
 
 		const { email, password, token, code } = params;
 
-		let { regKey, register, registerVerify, regVerifyCount, minEmailPrefix, emailPrefixFilter } = await settingService.query(c)
+		let { regKey, register, registerVerify, regVerifyCount, minEmailPrefix, emailPrefixFilter, oauthRegister, oauthRegisterVerify } = await settingService.query(c)
 
 		if (oauth) {
-			registerVerify = settingConst.registerVerify.CLOSE;
-			register = settingConst.register.OPEN;
+			register = oauthRegister;
+			registerVerify = oauthRegisterVerify;
 		}
 
 		if (register === settingConst.register.CLOSE) {

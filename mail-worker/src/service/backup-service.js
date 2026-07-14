@@ -63,7 +63,6 @@ const backupService = {
 			if (columns.length === 0) continue;
 
 			lines.push(`-- Table: ${tableName}`);
-			lines.push(`DROP TABLE IF EXISTS \`${tableName}\`;`);
 
 			const colDefs = columns.map(col => {
 				let def = `\`${col.name}\` ${col.type}`;
@@ -243,7 +242,8 @@ const backupService = {
 		}
 
 		const sql = await this.exportSql(c);
-		return await this.executeRemoteSql(config, sql);
+		const convertedSql = this.convertDialect(sql, config.dbType);
+		return await this.executeRemoteSql(config, convertedSql);
 	},
 
 	convertDialect(sql, dialect) {
@@ -254,22 +254,22 @@ const backupService = {
 			result = result.replace(/AUTOINCREMENT/gi, 'AUTO_INCREMENT');
 			result = result.replace(/INTEGER PRIMARY KEY AUTO_INCREMENT/gi, 'INT AUTO_INCREMENT PRIMARY KEY');
 			result = result.replace(/INSERT OR IGNORE INTO/gi, 'INSERT IGNORE INTO');
-			result = result.replace(/`/g, '`');
 		} else if (dialect === 'pgsql') {
 			result = result.replace(/AUTOINCREMENT/gi, '');
 			result = result.replace(/INTEGER PRIMARY KEY(?! AUTO)/gi, 'SERIAL PRIMARY KEY');
 			result = result.replace(/INSERT OR IGNORE INTO/gi, 'INSERT INTO');
 			result = result.replace(/`/g, '"');
-			result = result.replace(/'/g, "''");
-			result = result.replace(/INSERT INTO ([^(]+) \((.+?)\) VALUES/gi, (match, table, cols) => {
-				return `INSERT INTO ${table} (${cols}) VALUES`;
-			}) + '\nON CONFLICT DO NOTHING;';
+			// Append ON CONFLICT DO NOTHING to each INSERT statement
+			result = result.replace(/(INSERT INTO\s+"[^"]+"\s+\([^)]+\)\s+VALUES\s+[\s\S]*?);/g,
+				'$1\nON CONFLICT DO NOTHING;');
 		} else if (dialect === 'mssql') {
+			// MSSQL direct push is not supported; conversion is provided for export only
 			result = result.replace(/AUTOINCREMENT/gi, 'IDENTITY(1,1)');
 			result = result.replace(/INTEGER PRIMARY KEY/gi, 'INT IDENTITY(1,1) PRIMARY KEY');
-			result = result.replace(/INSERT OR IGNORE INTO/gi, 'IF NOT EXISTS (SELECT 1 FROM');
 			result = result.replace(/`/g, '"');
 			result = result.replace(/TEXT/gi, 'NVARCHAR(MAX)');
+			// INSERT OR IGNORE has no simple MSSQL equivalent; export for manual import
+			result = result.replace(/INSERT OR IGNORE INTO/gi, '-- WARNING: INSERT OR IGNORE not converted\nINSERT INTO');
 		}
 
 		return result;
@@ -293,12 +293,13 @@ const backupService = {
 				host: config.host,
 				username: config.user,
 				password: config.password,
+				...(config.database ? { database: config.database } : {}),
 			});
 
 			const statements = sql.split(';').filter(s => s.trim());
 			for (const stmt of statements) {
 				if (stmt.trim()) {
-					await client.execute(stmt.trim() + ';');
+					await client.execute(stmt.trim());
 				}
 			}
 			return { success: true, message: 'MySQL backup completed.' };
@@ -313,14 +314,14 @@ const backupService = {
 	async executePgsql(config, sql) {
 		try {
 			const { Client } = await import('@neondatabase/serverless');
-			const connectionString = `postgresql://${config.user}:${config.password}@${config.host}:${config.port || 5432}/${config.database || 'postgres'}`;
+			const connectionString = `postgresql://${encodeURIComponent(config.user)}:${encodeURIComponent(config.password)}@${config.host}:${config.port || 5432}/${config.database || 'postgres'}`;
 			const client = new Client(connectionString);
 			await client.connect();
 
 			const statements = sql.split(';').filter(s => s.trim());
 			for (const stmt of statements) {
 				if (stmt.trim()) {
-					await client.query(stmt.trim() + ';');
+					await client.query(stmt.trim());
 				}
 			}
 			await client.end();
@@ -366,7 +367,7 @@ const backupService = {
 		if (config.dbType === 'pgsql') {
 			try {
 				const { Client } = await import('@neondatabase/serverless');
-				const connectionString = `postgresql://${config.user}:${config.password}@${config.host}:${config.port || 5432}/${config.database || 'postgres'}`;
+				const connectionString = `postgresql://${encodeURIComponent(config.user)}:${encodeURIComponent(config.password)}@${config.host}:${config.port || 5432}/${config.database || 'postgres'}`;
 				const client = new Client(connectionString);
 				await client.connect();
 				await client.query('SELECT 1');
@@ -390,6 +391,10 @@ const backupService = {
 
 		const schedule = settingRow.backupSchedule;
 		if (schedule !== 1 && schedule !== 2) return;
+
+		// Note: backupCron is stored but cannot be used at runtime;
+		// the actual schedule is controlled by wrangler.toml cron triggers.
+		// The backupCron field serves as documentation for the expected schedule.
 
 		try {
 			const tableNames = [];
@@ -434,13 +439,26 @@ const backupService = {
 			}
 
 			const fullSql = sqlParts.join('\n');
+			const dbType = settingRow.backupDbType;
 
-			if (settingRow.backupDbType === 'd1') {
+			if (dbType === 'd1') {
 				const targetDb = env[settingRow.backupD1Binding];
 				if (targetDb) {
 					await targetDb.exec(fullSql);
 					console.log(`[backup] Scheduled D1 backup completed at ${new Date().toISOString()}`);
 				}
+			} else if (dbType === 'mysql' || dbType === 'pgsql') {
+				const config = {
+					dbType: dbType,
+					host: settingRow.backupDbHost,
+					port: settingRow.backupDbPort,
+					user: settingRow.backupDbUser,
+					password: settingRow.backupDbPassword,
+					database: settingRow.backupDbName,
+				};
+				const convertedSql = this.convertDialect(fullSql, dbType);
+				await this.executeRemoteSql(config, convertedSql);
+				console.log(`[backup] Scheduled ${dbType} backup completed at ${new Date().toISOString()}`);
 			}
 		} catch (e) {
 			console.error(`[backup] Scheduled backup failed: ${e.message}`);

@@ -7,6 +7,7 @@ import kvObjService from './service/kv-obj-service';
 import oauthService from "./service/oauth-service";
 import analysisService from './service/analysis-service';
 import backupService from './service/backup-service';
+import trackService from './service/track-service';
 export default {
 	 async fetch(req, env, ctx) {
 
@@ -22,16 +23,28 @@ export default {
 			 return await kvObjService.toObjResp( { env }, url.pathname.substring(1));
 		 }
 
+		 // 邮件追踪像素：GET /t/<emailId>.gif
+		 const trackPixelMatch = url.pathname.match(/^\/t\/(\d+)\.gif$/);
+		 if (trackPixelMatch) {
+		 	const emailId = Number(trackPixelMatch[1]);
+		 	const ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '';
+		 	const userAgent = req.headers.get('user-agent') || '';
+		 	return await trackService.servePixel(env, ctx, emailId, ip, userAgent);
+		 }
+
+		 // 邮件点击追踪：GET /c/<token>
+		 const trackClickMatch = url.pathname.match(/^\/c\/([a-zA-Z0-9\-]+)$/);
+		 if (trackClickMatch) {
+		 	const token = trackClickMatch[1];
+		 	const ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '';
+		 	const userAgent = req.headers.get('user-agent') || '';
+		 	return await trackService.serveClick(env, ctx, token, ip, userAgent);
+		 }
+
 		return env.assets.fetch(req);
 	},
 	email: email,
 	async scheduled(c, env, ctx) {
-		if (c.cron === '*/30 * * * *') {
-			await analysisService.refreshEchartsCache({ env })
-			await backupService.runBackupScheduled(env)
-			return;
-		}
-
 		await verifyRecordService.clearRecord({ env })
 		await userService.resetDaySendCount({ env })
 		await emailService.completeReceiveAll({ env })

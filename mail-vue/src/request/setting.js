@@ -24,6 +24,10 @@ export function setBlackList(params) {
     return http.put('/setting/setBlacklist', params)
 }
 
+export function setSpamConfig(params) {
+    return http.put('/setting/setSpamConfig', params)
+}
+
 export function backupConfigGet() {
     return http.get('/backup/config')
 }

@@ -15,6 +15,8 @@
         <Icon v-perm="'email:delete'" class="icon delete" icon="uiw:delete" width="16" height="16"
               v-if="getSelectedMailsIds().length > 0"
               @click="handleDelete"/>
+        <Icon v-perm="'email:delete'" v-if="getSelectedMailsIds().length > 0 && props.emailRestore" class="icon" icon="mdi:email-check-outline" width="21" height="21"
+              @click="handleRestore"/>
         <Icon v-perm="'email:delete'" class="icon delete" icon="fluent:mail-read-20-regular" width="21" height="21"
               v-if="getSelectedMailsIds().length > 0 && showUnread"
               @click="handleRead"/>
@@ -246,6 +248,14 @@
               </div>
             </template>
           </el-dropdown-item>
+          <el-dropdown-item v-if="props.type === 'spam'" @click="rightRestore(rightClickEmail.emailId)">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:email-check-outline" width="20" height="20"/>
+                <span>{{t('notSpam')}}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
           <el-dropdown-item @click="rightDelete(rightClickEmail.emailId)">
             <template #default>
               <div class="right-dropdown-item">
@@ -277,6 +287,7 @@ import { useScroll } from '@vueuse/core'
 const props = defineProps({
   getEmailList: Function,
   emailDelete: Function,
+  emailRestore: Function,
   emailRead: Function,
   starAdd: Function,
   starCancel: Function,
@@ -693,6 +704,35 @@ function localRead(emailIds) {
       emailList[index].unread = EmailUnreadEnum.READ;
       emailList[index].checked = false;
     }
+  })
+}
+
+function handleRestore() {
+  ElMessageBox.confirm(t('restoreSpamConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => {
+    const emailIds = getSelectedMailsIds();
+    props.emailRestore(emailIds).then(() => {
+      ElMessage({
+        message: t('restoreSuccessMsg'),
+        type: 'success',
+        plain: true
+      })
+      emailStore.deleteIds = emailIds;
+    })
+  })
+}
+
+function rightRestore(emailId) {
+  props.emailRestore([emailId]).then(() => {
+    ElMessage({
+      message: t('restoreSuccessMsg'),
+      type: 'success',
+      plain: true
+    })
+    emailStore.deleteIds = [emailId];
   })
 }
 

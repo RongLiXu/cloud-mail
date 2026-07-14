@@ -172,6 +172,9 @@
                   </el-tooltip>
                 </div>
                 <div>
+                  <el-button class="opt-button" size="small" type="primary" @click="openNoRecipientFilter">
+                    <Icon icon="material-symbols:filter-alt-outline" width="16" height="16"/>
+                  </el-button>
                   <el-switch @change="change" :before-change="beforeChange" :active-value="0" :inactive-value="1"
                              v-model="setting.noRecipient"/>
                 </div>
@@ -196,6 +199,20 @@
                 <div><span>{{ $t('blackList') }}</span></div>
                 <div>
                   <el-button class="opt-button" style="margin-top: 0" @click="openBlackListForm" size="small"
+                             type="primary">
+                    <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div>
+                  <span>{{ $t('spamFilterTitle') }}</span>
+                  <el-tooltip effect="dark" :content="$t('spamFilterDesc')">
+                    <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+                  </el-tooltip>
+                </div>
+                <div>
+                  <el-button class="opt-button" style="margin-top: 0" @click="openSpamFilterForm" size="small"
                              type="primary">
                     <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
                   </el-button>
@@ -271,6 +288,94 @@
                 <div class="forward">
                   <span>{{ setting.ruleType === 0 ? $t('forwardAll') : $t('rules') }}</span>
                   <el-button class="opt-button" size="small" type="primary" @click="openForwardRules">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Third-party OAuth Login Card -->
+          <div class="settings-card">
+            <div class="card-title">{{ $t('oauthLogin') }}</div>
+            <div class="card-content">
+              <div class="setting-item">
+                <div><span>LinuxDo</span></div>
+                <div class="forward">
+                  <span>{{ setting.linuxdoSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('linuxdo')">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>Google</span></div>
+                <div class="forward">
+                  <span>{{ setting.googleSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('google')">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>QQ</span></div>
+                <div class="forward">
+                  <span>{{ setting.qqSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('qq')">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>WeChat</span></div>
+                <div class="forward">
+                  <span>{{ setting.wechatSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('wechat')">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('sinaWeibo') }}</span></div>
+                <div class="forward">
+                  <span>{{ setting.sinaSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('sina')">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>Apple</span></div>
+                <div class="forward">
+                  <span>{{ setting.appleSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('apple')">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>GitHub</span></div>
+                <div class="forward">
+                  <span>{{ setting.githubSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('github')">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>Gitee</span></div>
+                <div class="forward">
+                  <span>{{ setting.giteeSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('gitee')">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('oauthSso') }}</span></div>
+                <div class="forward">
+                  <span>{{ setting.ssoSwitch ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openOauthSetting('sso')">
                     <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
                   </el-button>
                 </div>
@@ -676,6 +781,48 @@
           </div>
         </template>
       </el-dialog>
+      <el-dialog v-model="oauthSettingShow" class="forward-dialog">
+        <template #header>
+          <div class="forward-head">
+            <span class="forward-set-title">{{ oauthSettingTitle }}</span>
+            <el-tooltip effect="dark" :content="$t('oauthDesc')">
+              <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+            </el-tooltip>
+          </div>
+        </template>
+        <div class="forward-set-body">
+          <template v-if="currentOauthProvider === 'apple'">
+            <el-input :placeholder="$t('appleClientId')" v-model="oauthClientId"></el-input>
+            <el-input :placeholder="$t('appleTeamId')" v-model="oauthTeamId"></el-input>
+            <el-input :placeholder="$t('appleKeyId')" v-model="oauthKeyId"></el-input>
+            <el-input type="textarea" :rows="4" :placeholder="$t('applePrivateKey')" v-model="oauthPrivateKey"></el-input>
+            <el-input :placeholder="$t('oauthCallbackUrl')" v-model="oauthCallbackUrl"></el-input>
+          </template>
+          <template v-else-if="currentOauthProvider === 'sso'">
+            <el-input :placeholder="$t('ssoAuthorizeUrl')" v-model="ssoAuthorizeUrl"></el-input>
+            <el-input :placeholder="$t('ssoTokenUrl')" v-model="ssoTokenUrl"></el-input>
+            <el-input :placeholder="$t('ssoUserinfoUrl')" v-model="ssoUserinfoUrl"></el-input>
+            <el-input :placeholder="$t('oauthClientId')" v-model="oauthClientId"></el-input>
+            <el-input :placeholder="$t('oauthClientSecret')" v-model="oauthClientSecret"></el-input>
+            <el-input :placeholder="$t('oauthCallbackUrl')" v-model="oauthCallbackUrl"></el-input>
+            <el-input :placeholder="$t('ssoScope')" v-model="ssoScope"></el-input>
+          </template>
+          <template v-else>
+            <el-input :placeholder="$t('oauthClientId')" v-model="oauthClientId"></el-input>
+            <el-input :placeholder="$t('oauthClientSecret')" v-model="oauthClientSecret"></el-input>
+            <el-input :placeholder="$t('oauthCallbackUrl')" v-model="oauthCallbackUrl"></el-input>
+          </template>
+        </div>
+        <template #footer>
+          <div class="dialog-footer">
+            <el-switch v-model="oauthSwitch" :active-value="1" :inactive-value="0" :active-text="$t('enable')"
+                       :inactive-text="$t('disable')"/>
+            <el-button :loading="settingLoading" type="primary" @click="oauthSave">
+              {{ $t('save') }}
+            </el-button>
+          </div>
+        </template>
+      </el-dialog>
       <el-dialog
           v-model="thirdEmailShow"
           class="forward-dialog"
@@ -903,13 +1050,64 @@
         </el-form>
         <el-button type="primary" style="width: 100%;" :loading="settingLoading" @click="saveAiCodeFilter">{{ $t('save') }}</el-button>
       </el-dialog>
+      <el-dialog v-model="noRecipientFilterShow" class="forward-dialog" @closed="resetNoRecipientFilter">
+        <template #header>
+          <div class="forward-head">
+            <span class="forward-set-title">{{ $t('noRecipientFilterTitle') }}</span>
+            <el-tooltip effect="dark" :content="$t('noRecipientFilterDesc')">
+              <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+            </el-tooltip>
+          </div>
+        </template>
+        <el-form>
+          <el-form-item :label="t('noRecipientAllowFilter')" label-position="top">
+            <el-input-tag v-model="noRecipientAllowFilter" />
+          </el-form-item>
+          <el-form-item :label="t('noRecipientDenyFilter')" label-position="top">
+            <el-input-tag v-model="noRecipientDenyFilter" />
+          </el-form-item>
+          <el-form-item :label="t('noRecipientBlockPatterns')" label-position="top">
+            <el-tooltip effect="dark" :content="$t('noRecipientBlockPatternsDesc')" placement="top-start">
+              <Icon class="warning" icon="fe:warning" width="16" height="16" style="vertical-align: middle; cursor: help;"/>
+            </el-tooltip>
+            <div style="margin-top: 8px;">
+              <el-checkbox v-model="blockPatternDots" :label="t('blockPatternDots')" style="display: block; margin-bottom: 6px;" />
+              <el-checkbox v-model="blockPatternPlus" :label="t('blockPatternPlus')" style="display: block; margin-bottom: 6px;" />
+              <el-checkbox v-model="blockPatternHyphen" :label="t('blockPatternHyphen')" style="display: block;" />
+            </div>
+          </el-form-item>
+        </el-form>
+        <el-button type="primary" style="width: 100%;" :loading="settingLoading" @click="saveNoRecipientFilter">{{ $t('save') }}</el-button>
+      </el-dialog>
+      <el-dialog v-model="spamFilterShow" class="forward-dialog" @closed="resetSpamFilter">
+        <template #header>
+          <div class="forward-head">
+            <span class="forward-set-title">{{ $t('spamFilterTitle') }}</span>
+            <el-tooltip effect="dark" :content="$t('spamFilterDesc')">
+              <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+            </el-tooltip>
+          </div>
+        </template>
+        <el-form>
+          <el-form-item :label="t('spamKeywordsLabel')" label-position="top">
+            <el-input-tag v-model="spamKeywordsForm" />
+          </el-form-item>
+          <el-form-item :label="t('spamDomainsLabel')" label-position="top">
+            <el-input-tag v-model="spamDomainsForm" />
+          </el-form-item>
+          <el-form-item :label="t('spamPatternsLabel')" label-position="top">
+            <el-input-tag v-model="spamPatternsForm" />
+          </el-form-item>
+        </el-form>
+        <el-button type="primary" style="width: 100%;" :loading="settingLoading" @click="saveSpamFilter">{{ $t('save') }}</el-button>
+      </el-dialog>
     </el-scrollbar>
   </div>
 </template>
 
 <script setup>
 import {computed, defineOptions, nextTick, reactive, ref} from "vue";
-import {backupConfigGet, backupConfigSet, backupExport, backupPull, backupPush, backupTestConnection, deleteBackground, setBackground, setBlackList, settingQuery, settingSet} from "@/request/setting.js";
+import {backupConfigGet, backupConfigSet, backupExport, backupPull, backupPush, backupTestConnection, deleteBackground, setBackground, setBlackList, setSpamConfig, settingQuery, settingSet} from "@/request/setting.js";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
 import {useUserStore} from "@/store/user.js";
@@ -951,6 +1149,21 @@ const thirdEmailShow = ref(false)
 const forwardRulesShow = ref(false)
 const emailPrefixShow = ref(false)
 const showResendList = ref(false)
+const oauthSettingShow = ref(false)
+const oauthSettingTitle = ref('')
+const currentOauthProvider = ref('')
+const oauthSwitch = ref(0)
+const oauthClientId = ref('')
+const oauthClientSecret = ref('')
+const oauthCallbackUrl = ref('')
+const oauthTeamId = ref('')
+const oauthKeyId = ref('')
+const oauthPrivateKey = ref('')
+const ssoAuthorizeUrl = ref('')
+const ssoTokenUrl = ref('')
+const ssoUserinfoUrl = ref('')
+const ssoScope = ref('')
+const linuxdoSwitchEnabled = computed(() => settingStore.settings.linuxdoSwitch)
 const settingStore = useSettingStore();
 const uiStore = useUiStore();
 const {settings: setting} = storeToRefs(settingStore);
@@ -1025,6 +1238,17 @@ const blackListForm = ref({
   blackFrom: []
 })
 const aiCodeFilter = ref([])
+const noRecipientAllowFilter = ref([])
+const noRecipientDenyFilter = ref([])
+const noRecipientFilterShow = ref(false)
+const blockPatternDots = ref(false)
+const blockPatternPlus = ref(false)
+const blockPatternHyphen = ref(false)
+
+const spamKeywordsForm = ref([])
+const spamDomainsForm = ref([])
+const spamPatternsForm = ref([])
+const spamFilterShow = ref(false)
 
 const authRefreshOptions = computed(() => [
   {label: t('disable'), value: 0},
@@ -1076,6 +1300,8 @@ function getSettings() {
     resetEmailPrefix()
     resetBlackList()
     resetAiCodeFilter()
+    resetNoRecipientFilter()
+    resetSpamFilter()
     resetBackupForm()
     nextTick(() => {
       settingReady.value = true
@@ -1185,6 +1411,86 @@ function openTgSetting() {
     tgChatId.value.push(...list)
   }
   tgSettingShow.value = true
+}
+
+function openOauthSetting(provider) {
+  currentOauthProvider.value = provider
+  const titles = { google: 'Google', qq: 'QQ', wechat: 'WeChat', linuxdo: 'LinuxDo', sina: t('sinaWeibo'), apple: 'Apple', github: 'GitHub', gitee: 'Gitee', sso: t('oauthSso') }
+  oauthSettingTitle.value = titles[provider] || provider
+  // secret/private 这类敏感字段每次清空，留空表示不修改
+  oauthClientSecret.value = ''
+  oauthPrivateKey.value = ''
+  oauthTeamId.value = ''
+  oauthKeyId.value = ''
+  ssoAuthorizeUrl.value = ''
+  ssoTokenUrl.value = ''
+  ssoUserinfoUrl.value = ''
+  ssoScope.value = ''
+  if (provider === 'linuxdo') {
+    oauthSwitch.value = setting.value.linuxdoSwitch
+    oauthClientId.value = setting.value.linuxdoClientId || ''
+    oauthCallbackUrl.value = setting.value.linuxdoCallbackUrl || ''
+  } else if (provider === 'google') {
+    oauthSwitch.value = setting.value.googleSwitch
+    oauthClientId.value = setting.value.googleClientId || ''
+    oauthCallbackUrl.value = setting.value.googleCallbackUrl || ''
+  } else if (provider === 'qq') {
+    oauthSwitch.value = setting.value.qqSwitch
+    oauthClientId.value = setting.value.qqClientId || ''
+    oauthCallbackUrl.value = setting.value.qqCallbackUrl || ''
+  } else if (provider === 'wechat') {
+    oauthSwitch.value = setting.value.wechatSwitch
+    oauthClientId.value = setting.value.wechatClientId || ''
+    oauthCallbackUrl.value = setting.value.wechatCallbackUrl || ''
+  } else if (provider === 'sina') {
+    oauthSwitch.value = setting.value.sinaSwitch
+    oauthClientId.value = setting.value.sinaClientId || ''
+    oauthCallbackUrl.value = setting.value.sinaCallbackUrl || ''
+  } else if (provider === 'apple') {
+    oauthSwitch.value = setting.value.appleSwitch
+    oauthClientId.value = setting.value.appleClientId || ''
+    oauthCallbackUrl.value = setting.value.appleCallbackUrl || ''
+  } else if (provider === 'github') {
+    oauthSwitch.value = setting.value.githubSwitch
+    oauthClientId.value = setting.value.githubClientId || ''
+    oauthCallbackUrl.value = setting.value.githubCallbackUrl || ''
+  } else if (provider === 'gitee') {
+    oauthSwitch.value = setting.value.giteeSwitch
+    oauthClientId.value = setting.value.giteeClientId || ''
+    oauthCallbackUrl.value = setting.value.giteeCallbackUrl || ''
+  } else if (provider === 'sso') {
+    oauthSwitch.value = setting.value.ssoSwitch
+    oauthClientId.value = setting.value.ssoClientId || ''
+    oauthCallbackUrl.value = setting.value.ssoCallbackUrl || ''
+    ssoAuthorizeUrl.value = setting.value.ssoAuthorizeUrl || ''
+    ssoTokenUrl.value = setting.value.ssoTokenUrl || ''
+    ssoUserinfoUrl.value = setting.value.ssoUserinfoUrl || ''
+    ssoScope.value = setting.value.ssoScope || 'openid profile email'
+  }
+  oauthSettingShow.value = true
+}
+
+function oauthSave() {
+  const provider = currentOauthProvider.value
+  const switchKey = provider + 'Switch'
+  const clientIdKey = provider + 'ClientId'
+  const callbackKey = provider + 'CallbackUrl'
+  const secretKey = provider + 'ClientSecret'
+  const form = { [switchKey]: oauthSwitch.value, [clientIdKey]: oauthClientId.value, [callbackKey]: oauthCallbackUrl.value }
+  if (provider === 'apple') {
+    if (oauthTeamId.value) form.appleTeamId = oauthTeamId.value
+    if (oauthKeyId.value) form.appleKeyId = oauthKeyId.value
+    if (oauthPrivateKey.value) form.applePrivateKey = oauthPrivateKey.value
+  } else if (provider === 'sso') {
+    if (oauthClientSecret.value) form[secretKey] = oauthClientSecret.value
+    form.ssoAuthorizeUrl = ssoAuthorizeUrl.value
+    form.ssoTokenUrl = ssoTokenUrl.value
+    form.ssoUserinfoUrl = ssoUserinfoUrl.value
+    form.ssoScope = ssoScope.value
+  } else {
+    if (oauthClientSecret.value) form[secretKey] = oauthClientSecret.value
+  }
+  editSetting(form)
 }
 
 function openNoticePopupSetting() {
@@ -1365,6 +1671,58 @@ function resetAiCodeFilter() {
   aiCodeFilter.value = setting.value.aiCodeFilter ? setting.value.aiCodeFilter.split(',') : []
 }
 
+function openNoRecipientFilter() {
+  resetNoRecipientFilter()
+  noRecipientFilterShow.value = true
+}
+
+function resetNoRecipientFilter() {
+  noRecipientAllowFilter.value = setting.value.noRecipientAllowFilter ? setting.value.noRecipientAllowFilter.split(',') : []
+  noRecipientDenyFilter.value = setting.value.noRecipientDenyFilter ? setting.value.noRecipientDenyFilter.split(',') : []
+  const patterns = setting.value.noRecipientBlockPatterns || []
+  blockPatternDots.value = patterns.includes('contains_dot')
+  blockPatternPlus.value = patterns.includes('contains_plus')
+  blockPatternHyphen.value = patterns.includes('contains_hyphen')
+}
+
+function saveNoRecipientFilter() {
+  const patterns = []
+  if (blockPatternDots.value) patterns.push('contains_dot')
+  if (blockPatternPlus.value) patterns.push('contains_plus')
+  if (blockPatternHyphen.value) patterns.push('contains_hyphen')
+  editSetting({
+    noRecipientAllowFilter: noRecipientAllowFilter.value + '',
+    noRecipientDenyFilter: noRecipientDenyFilter.value + '',
+    noRecipientBlockPatterns: patterns
+  })
+}
+
+function openSpamFilterForm() {
+  resetSpamFilter()
+  spamFilterShow.value = true
+}
+
+function resetSpamFilter() {
+  spamKeywordsForm.value = setting.value.spamKeywords || []
+  spamDomainsForm.value = setting.value.spamDomains || []
+  spamPatternsForm.value = setting.value.adPatterns || []
+}
+
+function saveSpamFilter() {
+  settingLoading.value = true
+  setSpamConfig({
+    spamKeywords: spamKeywordsForm.value,
+    spamDomains: spamDomainsForm.value,
+    adPatterns: spamPatternsForm.value
+  }).then(() => {
+    getSettings()
+    ElMessage({ message: t('setSuccess'), type: 'success', plain: true })
+  }).finally(() => {
+    settingLoading.value = false
+    spamFilterShow.value = false
+  })
+}
+
 function resetBackupForm() {
   backupConfig.backupDbType = setting.value.backupDbType || ''
   backupConfig.backupDbHost = setting.value.backupDbHost || ''
@@ -1448,7 +1806,7 @@ function pullBackupFromExternal() {
     ElMessage({ message: t('dbType') + ': ' + 'Please select a database type', type: 'warning', plain: true })
     return
   }
-  ElMessageBox.confirm(t('restoreConfirm'), {
+  ElMessageBox.confirm(t('backupRestoreConfirm'), {
     confirmButtonText: t('confirm'),
     cancelButtonText: t('cancel'),
     type: 'warning'
@@ -1651,6 +2009,17 @@ function change(e) {
   delete settingForm.s3AccessKey
   delete settingForm.s3SecretKey
   delete settingForm.tgBotToken
+  delete settingForm.googleClientSecret
+  delete settingForm.qqClientSecret
+  delete settingForm.wechatClientSecret
+  delete settingForm.linuxdoClientSecret
+  delete settingForm.sinaClientSecret
+  delete settingForm.applePrivateKey
+  delete settingForm.appleTeamId
+  delete settingForm.appleKeyId
+  delete settingForm.githubClientSecret
+  delete settingForm.giteeClientSecret
+  delete settingForm.ssoClientSecret
   delete settingForm.resendTokens
   editSetting(settingForm, false)
 }
@@ -1694,6 +2063,7 @@ function editSetting(settingForm, refreshStatus = true) {
     resendTokenFormShow.value = false
     turnstileShow.value = false
     tgSettingShow.value = false
+    oauthSettingShow.value = false
     thirdEmailShow.value = false
     forwardRulesShow.value = false
     addVerifyCountShow.value = false

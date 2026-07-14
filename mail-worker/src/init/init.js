@@ -31,6 +31,12 @@ const dbInit = {
 		await this.v3_0DB(c);
 		await this.v3_2DB(c);
 		await this.v3_3DB(c);
+		await this.v3_4DB(c);
+		await this.v3_5DB(c);
+		await this.v3_6DB(c);
+		await this.v3_7DB(c);
+		await this.v3_8DB(c);
+		await this.v3_9DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
 	},
@@ -51,6 +57,145 @@ const dbInit = {
 			]);
 		} catch (e) {
 			console.warn(`跳过字段：${e.message}`);
+		}
+	},
+
+	async v3_4DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN spam_keywords TEXT NOT NULL DEFAULT '[]';`),
+				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN spam_domains TEXT NOT NULL DEFAULT '[]';`),
+				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN ad_patterns TEXT NOT NULL DEFAULT '[]';`)
+			]);
+		} catch (e) {
+			console.warn(`跳过字段：${e.message}`);
+		}
+	},
+
+	async v3_5DB(c) {
+		try {
+			await c.env.db.prepare(`
+				CREATE TABLE IF NOT EXISTS track_open (
+					open_id INTEGER PRIMARY KEY AUTOINCREMENT,
+					email_id INTEGER NOT NULL,
+					user_id INTEGER NOT NULL,
+					ip TEXT DEFAULT '',
+					user_agent TEXT DEFAULT '',
+					create_time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+				)
+			`).run();
+		} catch (e) {
+			console.warn(`跳过表 track_open：${e.message}`);
+		}
+
+		try {
+			await c.env.db.prepare(`
+				CREATE TABLE IF NOT EXISTS track_click (
+					click_id INTEGER PRIMARY KEY AUTOINCREMENT,
+					email_id INTEGER NOT NULL,
+					user_id INTEGER NOT NULL,
+					original_url TEXT NOT NULL,
+					ip TEXT DEFAULT '',
+					user_agent TEXT DEFAULT '',
+					create_time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+				)
+			`).run();
+		} catch (e) {
+			console.warn(`跳过表 track_click：${e.message}`);
+		}
+	},
+
+	async v3_6DB(c) {
+		try {
+			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN no_recipient_block_patterns TEXT NOT NULL DEFAULT '[]';`).run();
+		} catch (e) {
+			console.warn(`跳过字段：${e.message}`);
+		}
+	},
+
+	async v3_7DB(c) {
+		// OAuth 第三方登录相关字段（google/qq/wechat/linuxdo/sina/apple/github/gitee + oauth.platform）
+		// 逐条 ALTER，单条失败（列已存在）只跳过该列，避免 batch 原子性导致后续列漏加
+		const oauthColumns = [
+			{ table: 'setting', column: 'google_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'google_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'google_client_secret', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'google_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'qq_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'qq_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'qq_client_secret', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'qq_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'wechat_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'wechat_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'wechat_client_secret', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'wechat_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'linuxdo_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'linuxdo_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'linuxdo_client_secret', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'linuxdo_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sina_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'sina_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sina_client_secret', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sina_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'apple_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'apple_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'apple_team_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'apple_key_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'apple_private_key', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'apple_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'github_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'github_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'github_client_secret', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'github_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'gitee_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'gitee_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'gitee_client_secret', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'gitee_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sso_switch', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'sso_client_id', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sso_client_secret', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sso_callback_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sso_authorize_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sso_token_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sso_userinfo_url', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'sso_scope', ctype: "TEXT NOT NULL DEFAULT 'openid profile email'" },
+			{ table: 'oauth', column: 'platform', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'oauth', column: 'bind_token', ctype: "TEXT NOT NULL DEFAULT ''" },
+		];
+		for (const item of oauthColumns) {
+			try {
+				await c.env.db.prepare(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.ctype};`).run();
+			} catch (e) {
+				console.warn(`跳过字段 ${item.table}.${item.column}：${e.message}`);
+			}
+		}
+		// oauth.platform 列已在上方 oauthColumns 中
+	},
+
+	async v3_8DB(c) {
+		// OAuth 邮箱验证 + 独立注册开关
+		const columns = [
+			{ table: 'oauth', column: 'email', ctype: "TEXT NOT NULL DEFAULT ''" },
+			{ table: 'setting', column: 'oauth_register', ctype: 'INTEGER NOT NULL DEFAULT 0' },
+			{ table: 'setting', column: 'oauth_register_verify', ctype: 'INTEGER NOT NULL DEFAULT 1' }
+		];
+		for (const item of columns) {
+			try {
+				await c.env.db.prepare(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.ctype};`).run();
+			} catch (e) {
+				console.warn(`跳过字段 ${item.table}.${item.column}：${e.message}`);
+			}
+		}
+	},
+
+	async v3_9DB(c) {
+		// LinuxDo oauth_user_id 加前缀（与其它平台一致），仅迁移尚未加前缀的旧数据
+		try {
+			await c.env.db.prepare(
+				`UPDATE oauth SET oauth_user_id = 'linuxdo:' || oauth_user_id WHERE platform = 0 AND oauth_user_id NOT LIKE 'linuxdo:%'`
+			).run();
+		} catch (e) {
+			console.warn(`LinuxDo ID 前缀迁移失败：${e.message}`);
 		}
 	},
 
@@ -237,6 +382,8 @@ const dbInit = {
 			`ALTER TABLE setting ADD COLUMN notice_width INTEGER NOT NULL DEFAULT 340;`,
 			`ALTER TABLE setting ADD COLUMN notice INTEGER NOT NULL DEFAULT 0;`,
 			`ALTER TABLE setting ADD COLUMN no_recipient INTEGER NOT NULL DEFAULT 1;`,
+			`ALTER TABLE setting ADD COLUMN no_recipient_allow_filter TEXT NOT NULL DEFAULT '';`,
+			`ALTER TABLE setting ADD COLUMN no_recipient_deny_filter TEXT NOT NULL DEFAULT '';`,
 			`UPDATE role SET avail_domain = '' WHERE role.avail_domain LIKE '@%';`,
 			`CREATE INDEX IF NOT EXISTS idx_email_user_id_account_id ON email(user_id, account_id);`
 		];

@@ -22,6 +22,7 @@ import domainUtils from '../utils/domain-uitls';
 import account from "../entity/account";
 import { att } from '../entity/att';
 import telegramService from './telegram-service';
+import trackService from './track-service';
 
 const emailService = {
 
@@ -214,7 +215,8 @@ const emailService = {
 			text, //邮件纯文本
 			content, //邮件内容
 			subject, //邮件标题
-			attachments = [] //附件
+			attachments = [], //附件
+			tracking = false //邮件追踪
 		} = params;
 
 		const { resendTokens, r2Domain, send, domainList } = await settingService.query(c);
@@ -311,35 +313,78 @@ const emailService = {
 
 		}
 
+		//获取当前请求的 base URL，用于生成追踪链接
+		const reqUrl = new URL(c.req.url);
+		const baseUrl = `${reqUrl.protocol}//${reqUrl.host}`;
+
+		//预插入邮件记录以获取 emailId（追踪需要 emailId）
+		const preEmailData = {
+			sendEmail: accountRow.email,
+			name: name,
+			subject: subject,
+			content: '',
+			text: text,
+			accountId: accountId,
+			userId: userId,
+			type: emailConst.type.SEND,
+			status: emailConst.status.SAVING
+		};
+
+		const recipientList = receiveEmail.map(item => ({ address: item, name: '' }));
+		preEmailData.recipient = JSON.stringify(recipientList);
+
+		if (sendType === 'reply') {
+			preEmailData.inReplyTo = emailRow.messageId;
+			preEmailData.relation = emailRow.messageId;
+		}
+
+		const preEmailResult = await orm(c).insert(email).values(preEmailData).returning().get();
+		const newEmailId = preEmailResult.emailId;
+
+		//生成追踪版 HTML（用于发送），保留原始 html 用于数据库展示
+		let trackedHtml = html;
+		if (tracking && !allInternal) {
+			trackedHtml = await trackService.applyTracking(html, c.env, newEmailId, userId, baseUrl);
+		}
+
 		let sendResult = {};
 
 		//存在站外邮箱时，如果配置了 Cloudflare Email Service 就优先使用，否则使用 Resend
 		if (!allInternal) {
 
-			if (useCloudflareEmail) {
-				sendResult = await this.sendByCloudflareEmail(c, {
-					name,
-					accountEmail: accountRow.email,
-					receiveEmail,
-					subject,
-					text,
-					html,
-					attachments: [...imageDataList, ...attachments],
-					sendType,
-					messageId: emailRow.messageId
-				});
-			} else {
-				sendResult = await this.sendByResend(resendToken, {
-					name,
-					accountEmail: accountRow.email,
-					receiveEmail,
-					subject,
-					text,
-					html,
-					attachments: [...imageDataList, ...attachments],
-					sendType,
-					messageId: emailRow.messageId
-				});
+			try {
+				if (useCloudflareEmail) {
+					sendResult = await this.sendByCloudflareEmail(c, {
+						name,
+						accountEmail: accountRow.email,
+						receiveEmail,
+						subject,
+						text,
+						html: trackedHtml,
+						attachments: [...imageDataList, ...attachments],
+						sendType,
+						messageId: emailRow.messageId
+					});
+				} else {
+					sendResult = await this.sendByResend(resendToken, {
+						name,
+						accountEmail: accountRow.email,
+						receiveEmail,
+						subject,
+						text,
+						html: trackedHtml,
+						attachments: [...imageDataList, ...attachments],
+						sendType,
+						messageId: emailRow.messageId
+					});
+				}
+			} catch (sendError) {
+				// 发送失败时更新预插入记录状态
+				await orm(c).update(email).set({
+					status: emailConst.status.FAILED,
+					message: sendError.message?.substring(0, 500) || 'Send failed'
+				}).where(eq(email.emailId, newEmailId)).run();
+				throw sendError;
 			}
 
 		}
@@ -352,42 +397,22 @@ const emailService = {
 
 		imageDataList = imageDataList.map(item => ({...item, contentId: `<${item.contentId}>`}));
 
-		//把图片标签cid标签切换会通用url
-		html = this.imgReplace(html, imageDataList, r2Domain);
-
-		//封装数据保存到数据库
-		const emailData = {};
-		emailData.sendEmail = accountRow.email;
-		emailData.name = name;
-		emailData.subject = subject;
-		emailData.content = html;
-		emailData.text = text;
-		emailData.accountId = accountId;
-		emailData.status = useCloudflareEmail ? emailConst.status.DELIVERED : emailConst.status.SENT;
-		emailData.type = emailConst.type.SEND;
-		emailData.userId = userId;
-		emailData.resendEmailId = data?.id;
-
-		const recipient = [];
-
-		receiveEmail.forEach(item => {
-			recipient.push({ address: item, name: '' });
-		});
-
-		emailData.recipient = JSON.stringify(recipient);
-
-		if (sendType === 'reply') {
-			emailData.inReplyTo = emailRow.messageId;
-			emailData.relation = emailRow.messageId;
-		}
+		//把图片标签cid标签切换会通用url（使用原始 html，不包含追踪内容）
+		const displayHtml = this.imgReplace(html, imageDataList, r2Domain);
 
 		//如果权限有发送次数增加用户发送次数
 		if (roleRow.sendCount && roleRow.sendType !== 'internal') {
 			await userService.incrUserSendCount(c, receiveEmail.length, userId);
 		}
 
-		//保存到数据库并返回结果
-		const emailResult = await orm(c).insert(email).values(emailData).returning().get();
+		//更新邮件记录
+		await orm(c).update(email).set({
+			content: displayHtml,
+			status: useCloudflareEmail ? emailConst.status.DELIVERED : emailConst.status.SENT,
+			resendEmailId: data?.id || null
+		}).where(eq(email.emailId, newEmailId)).run();
+
+		const emailResult = await orm(c).select().from(email).where(eq(email.emailId, newEmailId)).get();
 
 		//保存内嵌附件
 		if (imageDataList.length > 0) {
@@ -858,6 +883,10 @@ const emailService = {
 			conditions.push(eq(email.isDel, isDel.DELETE));
 		}
 
+		if (type === 'spam') {
+			conditions.push(eq(email.isDel, isDel.SPAM));
+		}
+
 		if (type === 'noone') {
 			conditions.push(eq(email.status, emailConst.status.NOONE));
 		}
@@ -1008,13 +1037,18 @@ const emailService = {
 		await orm(c).update(email).set({ isDel: isDel.NORMAL }).where(eq(email.userId, userId)).run();
 	},
 
-	async completeReceive(c, status, emailId) {
-		return await orm(c).update(email).set({
-			isDel: isDel.NORMAL,
-			status: status
-		}).where(eq(email.emailId, emailId)).returning().get();
+	async completeReceive(c, status, emailId, delStatus) {
+		const updateData = { status: status };
+		if (delStatus !== undefined) {
+			updateData.isDel = delStatus;
+		}
+		return await orm(c).update(email).set(updateData).where(eq(email.emailId, emailId)).returning().get();
 	},
 
+	// 兜底恢复：将 SAVING 超时邮件批量改为 RECEIVE 或 NOONE。
+	// 安全性保证：此方法只 SET status 字段，不会修改 isDel 字段。
+	// 邮件在初始保存时 isDel 已被设为 SPAM(2) 或 NORMAL(0)，
+	// 因此垃圾邮件的 isDel=2 不会被此方法覆盖，不会导致垃圾邮件逃逸到收件箱。
 	async completeReceiveAll(c) {
 		await c.env.db.prepare(`UPDATE email as e SET status = ${emailConst.status.RECEIVE} WHERE status = ${emailConst.status.SAVING} AND EXISTS (SELECT 1 FROM account WHERE account_id = e.account_id)`).run();
 		await c.env.db.prepare(`UPDATE email as e SET status = ${emailConst.status.NOONE} WHERE status = ${emailConst.status.SAVING} AND NOT EXISTS (SELECT 1 FROM account WHERE account_id = e.account_id)`).run();
@@ -1074,6 +1108,44 @@ const emailService = {
 	async read(c, params, userId) {
 		const { emailIds } = params;
 		await orm(c).update(email).set({ unread: emailConst.unread.READ }).where(and(eq(email.userId, userId), inArray(email.emailId, emailIds)));
+	},
+
+	//恢复垃圾箱中的邮件到收件箱
+	async spamRestore(c, params, userId) {
+		const { emailIds } = params;
+		const idList = emailIds.split(',').map(Number);
+		await orm(c).update(email).set({ isDel: isDel.NORMAL }).where(
+			and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.SPAM),
+				inArray(email.emailId, idList)))
+			.run();
+	},
+
+	//永久删除垃圾箱中的邮件
+	async spamDelete(c, params, userId) {
+		const { emailIds } = params;
+		const idList = emailIds.split(',').map(Number);
+		await attService.removeByEmailIds(c, idList);
+		await starService.removeByEmailIds(c, idList);
+		await orm(c).delete(email).where(
+			and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.SPAM),
+				inArray(email.emailId, idList)))
+			.run();
+	},
+
+	//清空垃圾箱
+	async spamEmpty(c, userId) {
+		const spamRows = await orm(c).select({ emailId: email.emailId }).from(email).where(
+			and(eq(email.userId, userId), eq(email.isDel, isDel.SPAM))).all();
+		const spamIds = spamRows.map(row => row.emailId);
+		if (spamIds.length === 0) return;
+		await attService.removeByEmailIds(c, spamIds);
+		await starService.removeByEmailIds(c, spamIds);
+		await orm(c).delete(email).where(
+			and(eq(email.userId, userId), eq(email.isDel, isDel.SPAM))).run();
 	}
 };
 

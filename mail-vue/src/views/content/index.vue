@@ -3,6 +3,7 @@
     <div class="header-actions">
       <Icon class="icon" icon="material-symbols-light:arrow-back-ios-new" width="20" height="20" @click="handleBack"/>
       <Icon v-perm="'email:delete'" class="icon" icon="uiw:delete" width="16" height="16" @click="handleDelete"/>
+      <Icon v-perm="'email:delete'" v-if="emailStore.contentData.delType === 'spam'" class="icon" icon="mdi:email-check-outline" width="21" height="21" @click="handleRestore"/>
       <span class="star" v-if="emailStore.contentData.showStar">
         <Icon class="icon" @click="changeStar" v-if="email.isStar" icon="fluent-color:star-16" width="20" height="20"/>
         <Icon class="icon" @click="changeStar" v-else icon="solar:star-line-duotone" width="18" height="18"/>
@@ -33,6 +34,31 @@
             <el-alert v-if="email.status === 3" :closable="false" :title="toMessage(email.message)" class="email-msg" type="error" show-icon />
             <el-alert v-if="email.status === 4" :closable="false" :title="$t('complained')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
+            <!-- 追踪信息（仅发件查看） -->
+            <div v-if="email.type === 1" class="track-info">
+              <div class="track-header" @click="showTrackDetail = !showTrackDetail">
+                <Icon icon="mdi:eye-check-outline" width="18" height="18" />
+                <span class="track-summary">{{ $t('trackOpens', { count: trackData.openCount }) }} · {{ $t('trackClicks', { count: trackData.clickCount }) }}</span>
+                <Icon :icon="showTrackDetail ? 'mdi:chevron-up' : 'mdi:chevron-down'" width="18" height="18" />
+              </div>
+              <div v-if="showTrackDetail" class="track-detail">
+                <div v-if="trackData.openCount === 0 && trackData.clickCount === 0" class="track-empty">{{ $t('noTrackData') }}</div>
+                <div v-if="trackData.opens && trackData.opens.length > 0" class="track-section">
+                  <div class="track-section-title">{{ $t('openRecords') }}</div>
+                  <div class="track-item" v-for="item in trackData.opens" :key="item.openId">
+                    <span class="track-time">{{ formatDetailDate(item.createTime) }}</span>
+                    <span class="track-ip" v-if="item.ip">{{ item.ip }}</span>
+                  </div>
+                </div>
+                <div v-if="trackData.clicks && trackData.clicks.length > 0" class="track-section">
+                  <div class="track-section-title">{{ $t('clickRecords') }}</div>
+                  <div class="track-item" v-for="item in trackData.clicks" :key="item.clickId">
+                    <span class="track-time">{{ formatDetailDate(item.createTime) }}</span>
+                    <a class="track-url" :href="item.originalUrl" target="_blank" :title="item.originalUrl">{{ item.originalUrl }}</a>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
           <el-scrollbar class="htm-scrollbar" :class="email.attList.length === 0 ? 'bottom-distance' : ''">
             <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content" />
@@ -89,9 +115,11 @@ import {cvtR2Url,toOssDomain} from "@/utils/convert.js";
 import {getIconByName} from "@/utils/icon-utils.js";
 import {useSettingStore} from "@/store/setting.js";
 import {allEmailDelete} from "@/request/all-email.js";
+import {spamDelete, spamRestore} from "@/request/spam.js";
 import {useUiStore} from "@/store/ui.js";
 import {useI18n} from "vue-i18n";
 import {EmailUnreadEnum} from "@/enums/email-enum.js";
+import {trackOpenList, trackClickList} from "@/request/track.js";
 
 const uiStore = useUiStore();
 const settingStore = useSettingStore();
@@ -101,6 +129,13 @@ const router = useRouter()
 const email = emailStore.contentData.email
 const showPreview = ref(false)
 const srcList = reactive([])
+const showTrackDetail = ref(false)
+const trackData = reactive({
+  openCount: 0,
+  clickCount: 0,
+  opens: [],
+  clicks: []
+})
 
 const { t } = useI18n()
 watch(() => accountStore.currentAccountId, () => {
@@ -111,6 +146,10 @@ onMounted(() => {
   if (emailStore.contentData.showUnread && email.unread === EmailUnreadEnum.UNREAD) {
     email.unread = EmailUnreadEnum.READ;
     emailRead([email.emailId]);
+  }
+  // 加载追踪数据（仅发件）
+  if (email.type === 1) {
+    loadTrackData();
   }
 })
 
@@ -198,6 +237,15 @@ const handleDelete = () => {
         })
         emailStore.deleteIds = [email.emailId]
       })
+    } else if (emailStore.contentData.delType === 'spam') {
+      spamDelete(String(email.emailId)).then(() => {
+        ElMessage({
+          message: t('delSuccessMsg'),
+          type: 'success',
+          plain: true,
+        })
+        emailStore.deleteIds = [email.emailId]
+      })
     } else  {
 
       allEmailDelete(email.emailId).then(() => {
@@ -212,6 +260,39 @@ const handleDelete = () => {
 
     router.back()
   })
+}
+
+const handleRestore = () => {
+  ElMessageBox.confirm(t('restoreSpamConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => {
+    spamRestore(String(email.emailId)).then(() => {
+      ElMessage({
+        message: t('restoreSuccessMsg'),
+        type: 'success',
+        plain: true,
+      })
+      emailStore.deleteIds = [email.emailId]
+      router.back()
+    })
+  })
+}
+
+async function loadTrackData() {
+  try {
+    const [opens, clicks] = await Promise.all([
+      trackOpenList(email.emailId),
+      trackClickList(email.emailId)
+    ]);
+    trackData.opens = opens;
+    trackData.clicks = clicks;
+    trackData.openCount = opens.length;
+    trackData.clickCount = clicks.length;
+  } catch (e) {
+    console.error('loadTrackData error:', e);
+  }
 }
 </script>
 <style scoped lang="scss">
@@ -358,6 +439,71 @@ const handleDelete = () => {
         max-width: 400px;
         width: fit-content;
         margin-bottom: 15px;
+      }
+
+      .track-info {
+        margin-bottom: 15px;
+        padding: 8px 12px;
+        background: var(--light-ill);
+        border-radius: 6px;
+        font-size: 13px;
+
+        .track-header {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          cursor: pointer;
+          color: #409eff;
+          user-select: none;
+        }
+
+        .track-summary {
+          flex: 1;
+        }
+
+        .track-detail {
+          margin-top: 10px;
+        }
+
+        .track-empty {
+          color: #909399;
+          padding: 5px 0;
+        }
+
+        .track-section {
+          margin-bottom: 8px;
+        }
+
+        .track-section-title {
+          font-weight: 500;
+          margin-bottom: 4px;
+          color: var(--regular-text-color);
+        }
+
+        .track-item {
+          padding: 3px 0;
+          display: flex;
+          gap: 10px;
+          align-items: center;
+        }
+
+        .track-time {
+          color: #909399;
+          white-space: nowrap;
+        }
+
+        .track-ip {
+          color: #909399;
+          font-size: 12px;
+        }
+
+        .track-url {
+          color: #409eff;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          max-width: 400px;
+        }
       }
 
       .send {

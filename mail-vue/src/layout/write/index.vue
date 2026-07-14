@@ -52,6 +52,10 @@
           <div class="att-clear" @click="clearContent">
             <Icon icon="icon-park-outline:clear-format" width="24" height="24 "/>
           </div>
+          <div class="track-toggle" @click="form.tracking = !form.tracking" :class="{ active: form.tracking }" :title="$t('emailTracking')">
+            <Icon v-if="form.tracking" icon="mdi:eye-check" width="22" height="22"/>
+            <Icon v-else icon="mdi:eye-off-outline" width="22" height="22"/>
+          </div>
           <div class="att-list">
             <div class="att-item" v-for="(item,index) in form.attachments" :key="index">
               <Icon v-bind="getIconByName(item.filename)"/>
@@ -157,6 +161,7 @@ const form = reactive({
   emailId: 0,
   attachments: [],
   draftId: null,
+  tracking: false,
 })
 
 const selectRecipientList = ref([])
@@ -417,6 +422,7 @@ function resetForm() {
   form.sendType = ''
   form.emailId = 0
   form.draftId = null
+  form.tracking = false
   backReply.content = ''
   backReply.subject = ''
   backReply.receiveEmail = []
@@ -708,6 +714,15 @@ function close() {
         .att-clear {
           cursor: pointer;
           margin-left: 10px;
+        }
+
+        .track-toggle {
+          cursor: pointer;
+          margin-left: 10px;
+          color: #909399;
+          &.active {
+            color: #409eff;
+          }
         }
 
         .att-list {

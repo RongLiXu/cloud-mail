@@ -10,11 +10,25 @@ import {t} from '../i18n/i18n'
 import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
 
+function safeJsonParse(str, fallback) {
+	if (!str) return fallback;
+	try {
+		const parsed = JSON.parse(str);
+		return Array.isArray(parsed) ? parsed : fallback;
+	} catch {
+		return fallback;
+	}
+}
+
 const settingService = {
 
 	async refresh(c) {
 		const settingRow = await orm(c).select().from(setting).get();
 		settingRow.resendTokens = JSON.parse(settingRow.resendTokens);
+		settingRow.spamKeywords = safeJsonParse(settingRow.spamKeywords, []);
+		settingRow.spamDomains = safeJsonParse(settingRow.spamDomains, []);
+		settingRow.adPatterns = safeJsonParse(settingRow.adPatterns, []);
+		settingRow.noRecipientBlockPatterns = safeJsonParse(settingRow.noRecipientBlockPatterns, []);
 		c.set('setting', settingRow);
 		await c.env.kv.put(KvConst.SETTING, JSON.stringify(settingRow));
 	},
@@ -70,11 +84,21 @@ const settingService = {
 
 		setting.projectLink = projectLink;
 
-		setting.linuxdoClientId = c.env.linuxdo_client_id;
-		setting.linuxdoCallbackUrl = c.env.linuxdo_callback_url;
-		setting.linuxdoSwitch = linuxdoSwitch;
+		// LinuxDo 配置以 setting 表为主，未配置时回退环境变量（兼容旧部署）
+		if (!setting.linuxdoClientId && c.env.linuxdo_client_id) {
+			setting.linuxdoClientId = c.env.linuxdo_client_id;
+		}
+		if (!setting.linuxdoCallbackUrl && c.env.linuxdo_callback_url) {
+			setting.linuxdoCallbackUrl = c.env.linuxdo_callback_url;
+		}
+		// setting 表中开关为真且环境变量未配置时，仍以 setting 表为准；旧部署环境变量有值才覆盖
+		if (c.env.linuxdo_switch) {
+			setting.linuxdoSwitch = linuxdoSwitch;
+		}
 
 		setting.emailPrefixFilter = setting.emailPrefixFilter.split(",").filter(Boolean);
+		setting.noRecipientAllowFilter = setting.noRecipientAllowFilter.split(",").filter(Boolean);
+		setting.noRecipientDenyFilter = setting.noRecipientDenyFilter.split(",").filter(Boolean);
 
 		c.set?.('setting', setting);
 		return setting;
@@ -101,6 +125,18 @@ const settingService = {
 		settingRow.s3AccessKey = settingRow.s3AccessKey ? `${settingRow.s3AccessKey.slice(0, 12)}******` : null;
 		settingRow.s3SecretKey = settingRow.s3SecretKey ? `${settingRow.s3SecretKey.slice(0, 12)}******` : null;
 		settingRow.tgBotToken = settingRow.tgBotToken ? `${settingRow.tgBotToken.slice(0, 20)}******` : null;
+		settingRow.backupDbPassword = settingRow.backupDbPassword ? `${settingRow.backupDbPassword.slice(0, 2)}****${settingRow.backupDbPassword.slice(-2)}` : null;
+		settingRow.googleClientSecret = settingRow.googleClientSecret ? `${settingRow.googleClientSecret.slice(0, 6)}******` : null;
+		settingRow.qqClientSecret = settingRow.qqClientSecret ? `${settingRow.qqClientSecret.slice(0, 6)}******` : null;
+		settingRow.wechatClientSecret = settingRow.wechatClientSecret ? `${settingRow.wechatClientSecret.slice(0, 6)}******` : null;
+		settingRow.linuxdoClientSecret = settingRow.linuxdoClientSecret ? `${settingRow.linuxdoClientSecret.slice(0, 6)}******` : null;
+		settingRow.sinaClientSecret = settingRow.sinaClientSecret ? `${settingRow.sinaClientSecret.slice(0, 6)}******` : null;
+		settingRow.applePrivateKey = settingRow.applePrivateKey ? `${settingRow.applePrivateKey.slice(0, 6)}******` : null;
+		settingRow.appleTeamId = settingRow.appleTeamId ? `${settingRow.appleTeamId.slice(0, -4)}****` : null;
+		settingRow.appleKeyId = settingRow.appleKeyId ? `${settingRow.appleKeyId.slice(0, -2)}**` : null;
+		settingRow.githubClientSecret = settingRow.githubClientSecret ? `${settingRow.githubClientSecret.slice(0, 6)}******` : null;
+		settingRow.giteeClientSecret = settingRow.giteeClientSecret ? `${settingRow.giteeClientSecret.slice(0, 6)}******` : null;
+		settingRow.ssoClientSecret = settingRow.ssoClientSecret ? `${settingRow.ssoClientSecret.slice(0, 6)}******` : null;
 		settingRow.hasR2 = !!c.env.r2
 		settingRow.hasCfEmail = !!c.env.email
 
@@ -135,8 +171,20 @@ const settingService = {
 			params.emailPrefixFilter = params.emailPrefixFilter + '';
 		}
 
+		if (Array.isArray(params.noRecipientAllowFilter)) {
+			params.noRecipientAllowFilter = params.noRecipientAllowFilter + '';
+		}
+
+		if (Array.isArray(params.noRecipientDenyFilter)) {
+			params.noRecipientDenyFilter = params.noRecipientDenyFilter + '';
+		}
+
 		if (Array.isArray(params.aiCodeFilter)) {
 			params.aiCodeFilter = params.aiCodeFilter + '';
+		}
+
+		if (Array.isArray(params.noRecipientBlockPatterns)) {
+			params.noRecipientBlockPatterns = JSON.stringify(params.noRecipientBlockPatterns);
 		}
 
 		params.resendTokens = JSON.stringify(resendTokens);
@@ -231,9 +279,46 @@ const settingService = {
 			linuxdoClientId: settingRow.linuxdoClientId,
 			linuxdoCallbackUrl: settingRow.linuxdoCallbackUrl,
 			linuxdoSwitch: settingRow.linuxdoSwitch,
+			googleSwitch: settingRow.googleSwitch,
+			googleClientId: settingRow.googleClientId,
+			googleCallbackUrl: settingRow.googleCallbackUrl,
+			qqSwitch: settingRow.qqSwitch,
+			qqClientId: settingRow.qqClientId,
+			qqCallbackUrl: settingRow.qqCallbackUrl,
+			wechatSwitch: settingRow.wechatSwitch,
+			wechatClientId: settingRow.wechatClientId,
+			wechatCallbackUrl: settingRow.wechatCallbackUrl,
+			sinaSwitch: settingRow.sinaSwitch,
+			sinaClientId: settingRow.sinaClientId,
+			sinaCallbackUrl: settingRow.sinaCallbackUrl,
+			appleSwitch: settingRow.appleSwitch,
+			appleClientId: settingRow.appleClientId,
+			appleCallbackUrl: settingRow.appleCallbackUrl,
+			githubSwitch: settingRow.githubSwitch,
+			githubClientId: settingRow.githubClientId,
+			githubCallbackUrl: settingRow.githubCallbackUrl,
+			giteeSwitch: settingRow.giteeSwitch,
+			giteeClientId: settingRow.giteeClientId,
+			giteeCallbackUrl: settingRow.giteeCallbackUrl,
+			ssoSwitch: settingRow.ssoSwitch,
+			ssoClientId: settingRow.ssoClientId,
+			ssoCallbackUrl: settingRow.ssoCallbackUrl,
+			ssoAuthorizeUrl: settingRow.ssoAuthorizeUrl,
+			ssoScope: settingRow.ssoScope,
 			minEmailPrefix: settingRow.minEmailPrefix,
 			projectLink: settingRow.projectLink
 		};
+	},
+
+	async setSpamConfig(c, params) {
+		const { spamKeywords, spamDomains, adPatterns } = params;
+		const updateData = {};
+		if (spamKeywords !== undefined) updateData.spamKeywords = JSON.stringify(spamKeywords);
+		if (spamDomains !== undefined) updateData.spamDomains = JSON.stringify(spamDomains);
+		if (adPatterns !== undefined) updateData.adPatterns = JSON.stringify(adPatterns);
+		await orm(c).update(setting).set(updateData).run();
+		await this.refresh(c);
+		return this.get(c);
 	},
 
 };
