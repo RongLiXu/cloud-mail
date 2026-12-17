@@ -11,9 +11,7 @@ export const oauth = sqliteTable('oauth', {
 	trustLevel: integer('trust_level'),
 	silenced: integer('silenced'),
 	createTime: text('create_time').default(sql`CURRENT_TIMESTAMP`).notNull(),
-	userId: integer('user_id').default(0).notNull(),
-	platform: integer('platform').default(0).notNull(),
-	bindToken: text('bind_token').default('').notNull(),
-	email: text('email').default('').notNull()
+	platform: text('platform'),
+	userId: integer('user_id').default(0).notNull()
 });
 

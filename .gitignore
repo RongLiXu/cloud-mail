@@ -26,3 +26,4 @@ mail-vue/dist
 .wrangler
 .venv
 .reasonix
+git-tools.js

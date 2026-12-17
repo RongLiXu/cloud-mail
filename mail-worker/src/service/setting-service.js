@@ -1,7 +1,7 @@
 import KvConst from '../const/kv-const';
 import setting from '../entity/setting';
 import orm from '../entity/orm';
-import {verifyRecordType} from '../const/entity-const';
+import {settingConst, verifyRecordType} from '../const/entity-const';
 import fileUtils from '../utils/file-utils';
 import r2Service from './r2-service';
 import constant from '../const/constant';
@@ -9,6 +9,8 @@ import BizError from '../error/biz-error';
 import {t} from '../i18n/i18n'
 import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
+import domainUtils from '../utils/domain-uitls';
+import { dbInit } from '../init/init';
 
 function safeJsonParse(str, fallback) {
 	if (!str) return fallback;
@@ -29,22 +31,30 @@ const settingService = {
 		settingRow.spamDomains = safeJsonParse(settingRow.spamDomains, []);
 		settingRow.adPatterns = safeJsonParse(settingRow.adPatterns, []);
 		settingRow.noRecipientBlockPatterns = safeJsonParse(settingRow.noRecipientBlockPatterns, []);
-		c.set('setting', settingRow);
+		settingRow.r2Domain = '';
+		settingRow.version = constant.SETTING_VERSION;
 		await c.env.kv.put(KvConst.SETTING, JSON.stringify(settingRow));
+		return this.load(c, settingRow);
 	},
 
 	async query(c) {
 
-		if (c.get?.('setting')) {
-			return c.get('setting')
+		const current = c.get?.('setting');
+		if (current?.version === constant.SETTING_VERSION) {
+			return current;
 		}
 
 		const setting = await c.env.kv.get(KvConst.SETTING, { type: 'json' });
 
-		if (!setting) {
-			throw new BizError('数据库未初始化 Database not initialized.');
+		if (setting?.version !== constant.SETTING_VERSION) {
+			await dbInit.init(c);
+			return this.refresh(c);
 		}
 
+		return this.load(c, setting);
+	},
+
+	load(c, setting) {
 		let domainList = c.env.domain;
 
 		if (typeof domainList === 'string') {
@@ -62,18 +72,7 @@ const settingService = {
 		domainList = domainList.map(item => '@' + item);
 		setting.domainList = domainList;
 
-
-		let linuxdoSwitch = c.env.linuxdo_switch;
 		let projectLink = c.env.project_link;
-
-		if (typeof linuxdoSwitch === 'string' && linuxdoSwitch === 'true') {
-			linuxdoSwitch = true
-		} else if (linuxdoSwitch === true) {
-			linuxdoSwitch = true
-		} else {
-			linuxdoSwitch = false
-		}
-
 		if (typeof projectLink === 'string' && projectLink === 'false') {
 			projectLink = false
 		} else if (projectLink === false) {
@@ -83,38 +82,24 @@ const settingService = {
 		}
 
 		setting.projectLink = projectLink;
-
-		// LinuxDo 配置以 setting 表为主，未配置时回退环境变量（兼容旧部署）
-		if (!setting.linuxdoClientId && c.env.linuxdo_client_id) {
-			setting.linuxdoClientId = c.env.linuxdo_client_id;
-		}
-		if (!setting.linuxdoCallbackUrl && c.env.linuxdo_callback_url) {
-			setting.linuxdoCallbackUrl = c.env.linuxdo_callback_url;
-		}
-		// setting 表中开关为真且环境变量未配置时，仍以 setting 表为准；旧部署环境变量有值才覆盖
-		if (c.env.linuxdo_switch) {
-			setting.linuxdoSwitch = linuxdoSwitch;
-		}
+		setting.loginVerify ??= settingConst.loginVerify.CLOSE;
+		setting.loginVerifyCount ??= 1;
 
 		setting.emailPrefixFilter = setting.emailPrefixFilter.split(",").filter(Boolean);
-		setting.noRecipientAllowFilter = setting.noRecipientAllowFilter.split(",").filter(Boolean);
-		setting.noRecipientDenyFilter = setting.noRecipientDenyFilter.split(",").filter(Boolean);
+		setting.noRecipientAllowFilter = (setting.noRecipientAllowFilter || '').split(",").filter(Boolean);
+		setting.noRecipientDenyFilter = (setting.noRecipientDenyFilter || '').split(",").filter(Boolean);
+		setting.autoRefresh = Number(setting.autoRefresh) === 1 ? 1 : 2; // 1 关闭，2 开启
 
 		c.set?.('setting', setting);
 		return setting;
 	},
 
-	async get(c, showSiteKey = false) {
+	async get(c) {
 
 		const [settingRow, recordList] = await Promise.all([
 			await this.query(c),
 			verifyRecordService.selectListByIP(c)
 		]);
-
-
-		if (!showSiteKey) {
-			settingRow.siteKey = settingRow.siteKey ? `${settingRow.siteKey.slice(0, 6)}******` : null;
-		}
 
 		settingRow.secretKey = settingRow.secretKey ? `${settingRow.secretKey.slice(0, 6)}******` : null;
 
@@ -126,22 +111,12 @@ const settingService = {
 		settingRow.s3SecretKey = settingRow.s3SecretKey ? `${settingRow.s3SecretKey.slice(0, 12)}******` : null;
 		settingRow.tgBotToken = settingRow.tgBotToken ? `${settingRow.tgBotToken.slice(0, 20)}******` : null;
 		settingRow.backupDbPassword = settingRow.backupDbPassword ? `${settingRow.backupDbPassword.slice(0, 2)}****${settingRow.backupDbPassword.slice(-2)}` : null;
-		settingRow.googleClientSecret = settingRow.googleClientSecret ? `${settingRow.googleClientSecret.slice(0, 6)}******` : null;
-		settingRow.qqClientSecret = settingRow.qqClientSecret ? `${settingRow.qqClientSecret.slice(0, 6)}******` : null;
-		settingRow.wechatClientSecret = settingRow.wechatClientSecret ? `${settingRow.wechatClientSecret.slice(0, 6)}******` : null;
-		settingRow.linuxdoClientSecret = settingRow.linuxdoClientSecret ? `${settingRow.linuxdoClientSecret.slice(0, 6)}******` : null;
-		settingRow.sinaClientSecret = settingRow.sinaClientSecret ? `${settingRow.sinaClientSecret.slice(0, 6)}******` : null;
-		settingRow.applePrivateKey = settingRow.applePrivateKey ? `${settingRow.applePrivateKey.slice(0, 6)}******` : null;
-		settingRow.appleTeamId = settingRow.appleTeamId ? `${settingRow.appleTeamId.slice(0, -4)}****` : null;
-		settingRow.appleKeyId = settingRow.appleKeyId ? `${settingRow.appleKeyId.slice(0, -2)}**` : null;
-		settingRow.githubClientSecret = settingRow.githubClientSecret ? `${settingRow.githubClientSecret.slice(0, 6)}******` : null;
-		settingRow.giteeClientSecret = settingRow.giteeClientSecret ? `${settingRow.giteeClientSecret.slice(0, 6)}******` : null;
-		settingRow.ssoClientSecret = settingRow.ssoClientSecret ? `${settingRow.ssoClientSecret.slice(0, 6)}******` : null;
 		settingRow.hasR2 = !!c.env.r2
 		settingRow.hasCfEmail = !!c.env.email
 
 		let regVerifyOpen = false
 		let addVerifyOpen = false
+		let loginVerifyOpen = false
 
 		recordList.forEach(row => {
 			if (row.type === verifyRecordType.REG) {
@@ -150,10 +125,14 @@ const settingService = {
 			if (row.type === verifyRecordType.ADD) {
 				addVerifyOpen = row.count >= settingRow.addVerifyCount
 			}
+			if (row.type === verifyRecordType.LOGIN) {
+				loginVerifyOpen = row.count >= settingRow.loginVerifyCount
+			}
 		})
 
 		settingRow.regVerifyOpen = regVerifyOpen
 		settingRow.addVerifyOpen = addVerifyOpen
+		settingRow.loginVerifyOpen = loginVerifyOpen
 
 		settingRow.storageType = await r2Service.storageType(c);
 
@@ -187,7 +166,20 @@ const settingService = {
 			params.noRecipientBlockPatterns = JSON.stringify(params.noRecipientBlockPatterns);
 		}
 
+		if (params.webhookUrl !== undefined) {
+			params.webhookUrl = domainUtils.toOssDomain(params.webhookUrl) || '';
+		}
+
 		params.resendTokens = JSON.stringify(resendTokens);
+
+		if (params.autoRefresh !== undefined) {
+			params.autoRefresh = Number(params.autoRefresh) === 1 ? 1 : 2;
+		}
+
+		if (params.loginVerifyCount !== undefined && (!Number.isSafeInteger(params.loginVerifyCount) || params.loginVerifyCount < 1)) {
+			params.loginVerifyCount = 1;
+		}
+
 		await orm(c).update(setting).set({ ...params }).returning().get();
 		await this.refresh(c);
 	},
@@ -247,7 +239,7 @@ const settingService = {
 
 	async websiteConfig(c) {
 
-		const settingRow = await this.get(c, true);
+		const settingRow = await this.get(c);
 		const token = await userContext.getToken(c);
 
 		return {
@@ -258,6 +250,7 @@ const settingService = {
 			autoRefresh: settingRow.autoRefresh,
 			addEmailVerify: settingRow.addEmailVerify,
 			registerVerify: settingRow.registerVerify,
+			loginVerify: settingRow.loginVerify,
 			send: settingRow.send,
 			r2Domain: settingRow.r2Domain,
 			siteKey: settingRow.siteKey,
@@ -267,6 +260,7 @@ const settingService = {
 			regKey: settingRow.regKey,
 			regVerifyOpen: settingRow.regVerifyOpen,
 			addVerifyOpen: settingRow.addVerifyOpen,
+			loginVerifyOpen: settingRow.loginVerifyOpen,
 			noticeTitle: settingRow.noticeTitle,
 			noticeContent: settingRow.noticeContent,
 			noticeType: settingRow.noticeType,
@@ -277,34 +271,11 @@ const settingService = {
 			notice: settingRow.notice,
 			loginDomain: settingRow.loginDomain,
 			linuxdoClientId: settingRow.linuxdoClientId,
-			linuxdoCallbackUrl: settingRow.linuxdoCallbackUrl,
 			linuxdoSwitch: settingRow.linuxdoSwitch,
-			googleSwitch: settingRow.googleSwitch,
-			googleClientId: settingRow.googleClientId,
-			googleCallbackUrl: settingRow.googleCallbackUrl,
-			qqSwitch: settingRow.qqSwitch,
-			qqClientId: settingRow.qqClientId,
-			qqCallbackUrl: settingRow.qqCallbackUrl,
-			wechatSwitch: settingRow.wechatSwitch,
-			wechatClientId: settingRow.wechatClientId,
-			wechatCallbackUrl: settingRow.wechatCallbackUrl,
-			sinaSwitch: settingRow.sinaSwitch,
-			sinaClientId: settingRow.sinaClientId,
-			sinaCallbackUrl: settingRow.sinaCallbackUrl,
-			appleSwitch: settingRow.appleSwitch,
-			appleClientId: settingRow.appleClientId,
-			appleCallbackUrl: settingRow.appleCallbackUrl,
-			githubSwitch: settingRow.githubSwitch,
 			githubClientId: settingRow.githubClientId,
-			githubCallbackUrl: settingRow.githubCallbackUrl,
-			giteeSwitch: settingRow.giteeSwitch,
-			giteeClientId: settingRow.giteeClientId,
-			giteeCallbackUrl: settingRow.giteeCallbackUrl,
-			ssoSwitch: settingRow.ssoSwitch,
-			ssoClientId: settingRow.ssoClientId,
-			ssoCallbackUrl: settingRow.ssoCallbackUrl,
-			ssoAuthorizeUrl: settingRow.ssoAuthorizeUrl,
-			ssoScope: settingRow.ssoScope,
+			githubSwitch: settingRow.githubSwitch,
+			googleClientId: settingRow.googleClientId,
+			googleSwitch: settingRow.googleSwitch,
 			minEmailPrefix: settingRow.minEmailPrefix,
 			projectLink: settingRow.projectLink
 		};

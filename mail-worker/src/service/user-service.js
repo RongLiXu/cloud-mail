@@ -2,8 +2,9 @@ import BizError from '../error/biz-error';
 import accountService from './account-service';
 import orm from '../entity/orm';
 import user from '../entity/user';
+import account from '../entity/account';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
-import { emailConst, isDel, roleConst, userConst } from '../const/entity-const';
+import { emailConst, isDel, roleConst, settingConst, userConst } from '../const/entity-const';
 import kvConst from '../const/kv-const';
 import KvConst from '../const/kv-const';
 import cryptoUtils from '../utils/crypto-utils';
@@ -18,6 +19,9 @@ import { t } from '../i18n/i18n'
 import reqUtils from '../utils/req-utils';
 import {oauth} from "../entity/oauth";
 import oauthService from "./oauth-service";
+import settingService from './setting-service';
+import starService from './star-service';
+import userContext from '../security/user-context';
 
 const userService = {
 
@@ -65,12 +69,25 @@ const userService = {
 		}
 		const { salt, hash } = await cryptoUtils.hashPassword(password);
 		await orm(c).update(user).set({ password: hash, salt: salt }).where(eq(user.userId, userId)).run();
+
+		// 个人设置改密：会话列表只留当前 uuid，其它设备下线。管理员改别人密码不走这里。
+		if (userContext.getUserId(c) !== userId) {
+			return;
+		}
+
+		const sessionToken = await userContext.getToken(c);
+		const authInfo = await c.env.kv.get(KvConst.AUTH_INFO + userId, { type: 'json' });
+		if (!authInfo) {
+			return;
+		}
+		authInfo.tokens = sessionToken ? [sessionToken] : [];
+		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
 	},
 
 	selectByEmail(c, email) {
 		return orm(c).select().from(user).where(
 			and(
-				eq(user.email, email),
+				sql`${user.email} COLLATE NOCASE = ${email}`,
 				eq(user.isDel, isDel.NORMAL)))
 			.get();
 	},
@@ -97,6 +114,12 @@ const userService = {
 	},
 
 	async delete(c, userId) {
+		const { syncDelete } = await settingService.query(c);
+		if (syncDelete === settingConst.syncDelete.OPEN) {
+			await this.physicsDelete(c, { userIds: String(userId) });
+			await c.env.kv.delete(kvConst.AUTH_INFO + userId)
+			return;
+		}
 		await orm(c).update(user).set({ isDel: isDel.DELETE }).where(eq(user.userId, userId)).run();
 		await c.env.kv.delete(kvConst.AUTH_INFO + userId)
 	},
@@ -104,6 +127,7 @@ const userService = {
 	async physicsDelete(c, params) {
 		let { userIds } = params;
 		userIds = userIds.split(',').map(Number);
+		await starService.removeByUserIds(c, userIds);
 		await accountService.physicsDeleteByUserIds(c, userIds);
 		await oauthService.deleteByUserIds(c, userIds);
 		await orm(c).delete(user).where(inArray(user.userId, userIds)).run();
@@ -117,6 +141,15 @@ const userService = {
 		num = Number(num);
 		timeSort = Number(timeSort);
 		params.isDel = Number(params.isDel);
+
+		if (isNaN(size)) {
+			size = 50;
+		}
+
+		if (isNaN(num)) {
+			num = 1;
+		}
+
 		if (size > 50) {
 			size = 50;
 		}
@@ -132,7 +165,7 @@ const userService = {
 
 
 		if (email) {
-			conditions.push(sql`${user.email} COLLATE NOCASE LIKE ${'%'+ email + '%'}`);
+			conditions.push(sql`${user.email} COLLATE NOCASE LIKE ${email + '%'}`);
 		}
 
 
@@ -146,7 +179,8 @@ const userService = {
 			username: oauth.username,
 			trustLevel: oauth.trustLevel,
 			avatar: oauth.avatar,
-			name: oauth.name
+			name: oauth.name,
+			platform: oauth.platform
 		}).from(user).leftJoin(oauth, eq(oauth.userId, user.userId))
 			.where(and(...conditions));
 
@@ -304,9 +338,57 @@ const userService = {
 			.run();
 	},
 
+	async initAdmin(c) {
+		const email = c.env.admin;
+		const password = c.env.password;
+
+		if (!email || !password) {
+			return;
+		}
+
+		const exist = await userService.selectByEmailIncludeDel(c, email);
+		if (exist) {
+			return;
+		}
+
+		const role = await roleService.selectDefaultRole(c);
+		const { salt, hash } = await cryptoUtils.hashPassword(password);
+		const ip = c.req ? reqUtils.getIp(c) : 'Unknown';
+		const { os, browser, device } = c.req ? reqUtils.getUserAgent(c) : { os: '', browser: '', device: 'Desktop' };
+		const db = orm(c);
+
+		// 并发初始化时，只有实际创建管理员的请求会同时创建邮箱。
+		await db.batch([
+			db.insert(user).values({
+				email,
+				type: role?.roleId || 1,
+				password: hash,
+				salt,
+				activeTime: dayjs().format('YYYY-MM-DD HH:mm:ss'),
+				createIp: ip,
+				activeIp: ip,
+				os,
+				browser,
+				device
+			}).onConflictDoNothing(),
+			db.insert(account).select(db.select({
+				accountId: sql`NULL`,
+				email: sql`${email}`,
+				name: sql`${emailUtils.getName(email)}`,
+				status: sql`${account.status.default}`,
+				latestEmailTime: sql`NULL`,
+				createTime: account.createTime.default,
+				userId: sql`last_insert_rowid()`,
+				allReceive: sql`${account.allReceive.default}`,
+				sort: sql`${account.sort.default}`,
+				isDel: sql`${account.isDel.default}`
+			}).from(sql`(SELECT 1)`).where(sql`changes() = 1`))
+		]);
+	},
+
 	async add(c, params) {
 
-		const { email, type, password } = params;
+		let { email, type, password } = params;
 
 		if (!c.env.domain.includes(emailUtils.getDomain(email))) {
 			throw new BizError(t('notEmailDomain'));
@@ -326,7 +408,13 @@ const userService = {
 			throw new BizError(t('isRegAccount'));
 		}
 
-		const role = roleService.selectById(c, type);
+		let role;
+		if (type === undefined) {
+			role = await roleService.selectDefaultRole(c);
+			type = role?.roleId;
+		} else {
+			role = await roleService.selectById(c, type);
+		}
 
 		if (!role) {
 			throw new BizError(t('roleNotExist'));
@@ -342,6 +430,10 @@ const userService = {
 	},
 
 	async resetDaySendCount(c) {
+		// 仅 UTC 0 点执行，便于配合每小时 cron
+		if (new Date().getUTCHours() !== 0) {
+			return;
+		}
 		const roleList = await roleService.selectByIdsAndSendType(c, 'email:send', roleConst.sendType.DAY);
 		const roleIds = roleList.map(action => action.roleId);
 		await orm(c).update(user).set({ sendCount: 0 }).where(inArray(user.type, roleIds)).run();

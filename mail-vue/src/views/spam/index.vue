@@ -13,9 +13,6 @@
                  :show-account-icon="false"
                  :time-sort="params.timeSort"
                  :item-height="65"
-                 :pagination="true"
-                 :default-page-size="15"
-                 :page-sizes="[10, 15, 20, 25, 30, 50]"
                  @jump="jumpContent"
                  @refresh-before="refreshBefore"
                  @right-search="rightSearch"
@@ -144,19 +141,21 @@ function rightSearch(type, value) {
 }
 
 function jumpContent(email) {
-  emailStore.contentData.email = email
+  emailStore.contentData.email = emailStore.toContentEmail(email)
   emailStore.contentData.delType = 'spam'
   emailStore.contentData.showStar = false
   emailStore.contentData.showReply = false
-  router.push({name: 'content'})
+  router.push({name: 'content', params: {mailbox: 'spam'}})
 }
 
-function getEmailList(pageParams) {
-  return spamList({...pageParams, ...params})
+function getEmailList(emailId, size) {
+  return emailStore.fetchList(full =>
+    spamList({emailId, size, full, ...params})
+  )
 }
 
 function handleDelete(emailIds) {
-  spamDelete(emailIds)
+  return spamDelete(Array.isArray(emailIds) ? emailIds.join(',') : emailIds)
 }
 
 function handleRestore(emailIds) {

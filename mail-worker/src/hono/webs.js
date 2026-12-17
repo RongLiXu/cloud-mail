@@ -13,7 +13,6 @@ import '../api/resend-api';
 import '../api/my-api';
 import '../api/role-api'
 import '../api/all-email-api'
-import '../api/init-api'
 import '../api/analysis-api'
 import '../api/reg-key-api'
 import '../api/public-api'
@@ -21,5 +20,4 @@ import '../api/telegram-api'
 import '../api/oauth-api'
 import '../api/backup-api'
 import '../api/spam-api'
-import '../api/track-api'
 export default app;
