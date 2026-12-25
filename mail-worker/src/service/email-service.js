@@ -1447,7 +1447,7 @@ const emailService = {
 		const batchSize = 95;
 
 		while (true) {
-			const conditions = [lt(email.createTime, cutoff)];
+			const conditions = [lt(email.createTime, cutoff), ne(email.isDel, isDel.SPAM)];
 			if (excludeUserIds.length) {
 				conditions.push(notInArray(email.userId, excludeUserIds));
 			}
@@ -1529,26 +1529,88 @@ const emailService = {
 	},
 
 	async spamRestore(c, params, userId) {
-		const { emailIds } = params;
-		const idList = emailIds.split(',').map(Number);
-		await orm(c).update(email).set({ isDel: isDel.NORMAL }).where(
+		const rawIds = params?.emailIds;
+		const rawList = Array.isArray(rawIds) ? rawIds : (typeof rawIds === 'string' ? rawIds.split(',') : []);
+		const idList = [];
+		const idSet = new Set();
+		for (const item of rawList) {
+			if (typeof item !== 'string' && typeof item !== 'number') continue;
+			const value = typeof item === 'string' ? item.trim() : item;
+			if (value === '') continue;
+			const emailId = Number(value);
+			if (!Number.isSafeInteger(emailId) || emailId <= 0) continue;
+			if (idSet.has(emailId)) continue;
+			idSet.add(emailId);
+			idList.push(emailId);
+		}
+
+		const restoreResult = { restoredCount: 0, skippedCount: 0, tgEnabled: false, tgPushed: 0, tgPushFailed: 0 };
+		if (idList.length === 0) {
+			return restoreResult;
+		}
+		if (idList.length > 50) {
+			throw new BizError(t('spamRestoreLimit'));
+		}
+
+		const settingRow = await settingService.query(c);
+		const tgChatIds = String(settingRow.tgChatId || '').split(',').map(chatId => chatId.trim()).filter(Boolean);
+		const tgEnabled = settingRow.tgBotStatus === settingConst.tgBotStatus.OPEN && tgChatIds.length > 0;
+		restoreResult.tgEnabled = tgEnabled;
+
+		// 原子条件更新并返回实际恢复行：并发重复请求只有一个能拿到返回行，避免重复补发 TG
+		const restoredRows = await orm(c).update(email).set({ isDel: isDel.NORMAL }).where(
 			and(
 				eq(email.userId, userId),
 				eq(email.isDel, isDel.SPAM),
+				ne(email.status, emailConst.status.SAVING),
 				inArray(email.emailId, idList)))
-			.run();
+			.returning()
+			.all();
+
+		restoreResult.restoredCount = restoredRows.length;
+		restoreResult.skippedCount = idList.length - restoredRows.length;
+
+		if (restoredRows.length === 0) {
+			return restoreResult;
+		}
+
+		for (const restoredRow of restoredRows) {
+			notifyMailWsFromContext(c, restoredRow);
+			if (!tgEnabled) continue;
+			try {
+				const pushResult = await telegramService.sendEmailToBot(c, restoredRow);
+				if (pushResult?.pushed > 0 && pushResult?.failed === 0) {
+					restoreResult.tgPushed++;
+				} else {
+					restoreResult.tgPushFailed++;
+				}
+			} catch (e) {
+				console.error(`恢复邮件补发 Telegram 失败 emailId=${restoredRow.emailId}:`, e);
+				restoreResult.tgPushFailed++;
+			}
+		}
+
+		return restoreResult;
 	},
 
 	async spamDelete(c, params, userId) {
 		const { emailIds } = params;
 		const idList = emailIds.split(',').map(Number);
-		await attService.removeByEmailIds(c, idList);
-		await starService.removeByEmailIds(c, idList);
-		await orm(c).delete(email).where(
+		const ownedRows = await orm(c).select({ emailId: email.emailId }).from(email).where(
 			and(
 				eq(email.userId, userId),
 				eq(email.isDel, isDel.SPAM),
 				inArray(email.emailId, idList)))
+			.all();
+		const ownedIds = ownedRows.map(row => row.emailId);
+		if (ownedIds.length === 0) return;
+		await attService.removeByEmailIds(c, ownedIds);
+		await starService.removeByEmailIds(c, ownedIds);
+		await orm(c).delete(email).where(
+			and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.SPAM),
+				inArray(email.emailId, ownedIds)))
 			.run();
 	},
 

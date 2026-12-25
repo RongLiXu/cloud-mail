@@ -5,7 +5,8 @@ export function spamList(params) {
 }
 
 export function spamRestore(emailIds) {
-    return http.put('/spam/restore', {emailIds})
+    const ids = Array.isArray(emailIds) ? emailIds.join(',') : emailIds
+    return http.put('/spam/restore', {emailIds: ids})
 }
 
 export function spamDelete(emailIds) {

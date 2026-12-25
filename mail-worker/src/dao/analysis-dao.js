@@ -6,6 +6,8 @@ const analysisDao = {
 				COALESCE(e.sendTotal, 0) AS sendTotal,
 				COALESCE(e.delReceiveTotal, 0) AS delReceiveTotal,
 				COALESCE(e.delSendTotal, 0) AS delSendTotal,
+				COALESCE(e.spamReceiveTotal, 0) AS spamReceiveTotal,
+				COALESCE(e.spamSendTotal, 0) AS spamSendTotal,
 				COALESCE(e.normalReceiveTotal, 0) AS normalReceiveTotal,
 				COALESCE(e.normalSendTotal, 0) AS normalSendTotal,
 				COALESCE(u.userTotal, 0) AS userTotal,
@@ -21,6 +23,8 @@ const analysisDao = {
                         SUM(CASE WHEN type = 1 THEN 1 ELSE 0 END) AS sendTotal,
                         SUM(CASE WHEN type = 0 AND is_del = 1 THEN 1 ELSE 0 END) AS delReceiveTotal,
                         SUM(CASE WHEN type = 1 AND is_del = 1 THEN 1 ELSE 0 END) AS delSendTotal,
+                        SUM(CASE WHEN type = 0 AND is_del = 2 THEN 1 ELSE 0 END) AS spamReceiveTotal,
+                        SUM(CASE WHEN type = 1 AND is_del = 2 THEN 1 ELSE 0 END) AS spamSendTotal,
                         SUM(CASE WHEN type = 0 AND is_del = 0 THEN 1 ELSE 0 END) AS normalReceiveTotal,
                         SUM(CASE WHEN type = 1 AND is_del = 0 THEN 1 ELSE 0 END) AS normalSendTotal
                     FROM

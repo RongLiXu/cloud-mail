@@ -3,7 +3,7 @@
     <div class="header-actions">
       <Icon class="icon" icon="material-symbols-light:arrow-back-ios-new" width="20" height="20" @click="handleBack"/>
       <Icon v-perm="'email:delete'" class="icon" icon="uiw:delete" width="16" height="16" @click="handleDelete"/>
-      <Icon v-perm="'email:delete'" v-if="emailStore.contentData.delType === 'spam'" class="icon" icon="mdi:email-check-outline" width="21" height="21" @click="handleRestore"/>
+      <Icon v-perm="'email:delete'" v-if="isSpamMail" class="icon" icon="mdi:email-check-outline" width="21" height="21" :title="$t('restoreToInbox')" @click="handleRestore"/>
       <span class="star" v-if="emailStore.contentData.showStar">
         <Icon class="icon" @click="changeStar" v-if="email.isStar" icon="fluent-color:star-16" width="20" height="20"/>
         <Icon class="icon" @click="changeStar" v-else icon="solar:star-line-duotone" width="18.5" height="18.5"/>
@@ -39,6 +39,7 @@
                 <div>{{ formatDetailDate(email.createTime) }}</div>
               </div>
             </div>
+            <el-alert v-if="email.isDel === EmailDelEnum.SPAM" :closable="false" :title="$t('spamMail')" :description="$t('spamMailTip')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 3" :closable="false" :title="toMessage(email.message)" class="email-msg" type="error" show-icon />
             <el-alert v-if="email.status === 4" :closable="false" :title="$t('complained')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
@@ -99,9 +100,10 @@ import {getIconByName} from "@/utils/icon-utils.js";
 import {useSettingStore} from "@/store/setting.js";
 import {allEmailDelete} from "@/request/all-email.js";
 import {spamDelete, spamRestore} from "@/request/spam.js";
+import {buildRestoreFeedback} from "@/utils/spam-utils.js";
 import {useUiStore} from "@/store/ui.js";
 import {useI18n} from "vue-i18n";
-import {EmailUnreadEnum} from "@/enums/email-enum.js";
+import {EmailDelEnum, EmailUnreadEnum} from "@/enums/email-enum.js";
 const { t } = useI18n()
 
 const uiStore = useUiStore();
@@ -126,6 +128,8 @@ const email = computed(() => emailStore.contentData.email || {
 })
 
 const ccText = computed(() => formateReceive(email.value.cc))
+
+const isSpamMail = computed(() => email.value?.isDel === EmailDelEnum.SPAM || emailStore.contentData.delType === 'spam')
 
 const sentViaEmail = computed(() => {
   const raw = String(email.value.senderEmail || '').trim()
@@ -310,7 +314,7 @@ const handleDelete = () => {
         })
         emailStore.deleteIds = [email.value.emailId]
       })
-    } else if (emailStore.contentData.delType === 'spam') {
+    } else if (isSpamMail.value) {
       spamDelete(String(email.value.emailId)).then(() => {
         ElMessage({
           message: t('delSuccessMsg'),
@@ -341,12 +345,16 @@ const handleRestore = () => {
     cancelButtonText: t('cancel'),
     type: 'warning'
   }).then(() => {
-    spamRestore(String(email.value.emailId)).then(() => {
+    spamRestore([email.value.emailId]).then((result) => {
+      const feedback = buildRestoreFeedback(t, result)
       ElMessage({
-        message: t('restoreSuccessMsg'),
-        type: 'success',
+        message: feedback.message,
+        type: feedback.type,
         plain: true,
       })
+      if (feedback.restoredCount === 0) {
+        return
+      }
       emailStore.deleteIds = [email.value.emailId]
       router.back()
     })

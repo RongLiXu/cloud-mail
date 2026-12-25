@@ -48,7 +48,10 @@ const telegramService = {
 
 		const { tgBotToken, tgChatId, customDomain, tgMsgTo, tgMsgFrom, tgMsgText } = await settingService.query(c);
 
-		const tgChatIds = tgChatId.split(',');
+		const tgChatIds = String(tgChatId || '').split(',').map(chatId => chatId.trim()).filter(Boolean);
+		if (tgChatIds.length === 0) {
+			return { pushed: 0, failed: 0 };
+		}
 
 		const jwtToken = await jwtUtils.generateToken(c, { emailId: email.emailId })
 
@@ -71,6 +74,9 @@ const telegramService = {
 			]);
 		}
 
+		let pushed = 0;
+		let failed = 0;
+
 		await Promise.all(tgChatIds.map(async chatId => {
 			try {
 				const res = await fetch(`https://api.telegram.org/bot${tgBotToken}/sendMessage`, {
@@ -88,12 +94,18 @@ const telegramService = {
 					})
 				});
 				if (!res.ok) {
+					failed++;
 					console.error(`转发 Telegram 失败 status: ${res.status} response: ${await res.text()}`);
+					return;
 				}
+				pushed++;
 			} catch (e) {
+				failed++;
 				console.error(`转发 Telegram 失败:`, e.message);
 			}
 		}));
+
+		return { pushed, failed };
 
 	}
 

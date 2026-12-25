@@ -3,6 +3,7 @@
     <emailScroll ref="sysEmailScroll"
                  :get-emailList="getEmailList"
                  :email-delete="allEmailDelete"
+                 :email-restore="handleRestore"
                  :star-add="starAdd"
                  :star-cancel="starCancel"
                  :show-star="false"
@@ -14,6 +15,7 @@
                  :item-height="65"
                  @jump="jumpContent"
                  @refresh-success="onRefreshSuccess"
+                 @restore-success="onRestoreSuccess"
                  @right-search="rightSearch"
                  :highlight-text="allEmailStore.searchParams.text"
                  :type="'all-email'"
@@ -63,6 +65,8 @@ import {
   allEmailBatchDelete,
   allEmailLatest
 } from "@/request/all-email.js";
+import {spamRestore} from "@/request/spam.js";
+import {EmailDelEnum} from "@/enums/email-enum.js";
 import {Icon} from "@iconify/vue";
 import router from "@/router/index.js";
 import {useI18n} from 'vue-i18n';
@@ -202,10 +206,21 @@ function rightSearch(type, value) {
 
 function jumpContent(email) {
   emailStore.contentData.email = emailStore.toContentEmail(email)
-  emailStore.contentData.delType = 'physics'
+  emailStore.contentData.delType = email.isDel === EmailDelEnum.SPAM ? 'spam' : 'physics'
   emailStore.contentData.showStar = false
   emailStore.contentData.showReply = false
   router.push({name: 'content', params: {mailbox: 'all-mail'}})
+}
+
+function handleRestore(emailIds) {
+  return spamRestore(emailIds)
+}
+
+function onRestoreSuccess(_emailIds, result) {
+  const partial = result && typeof result.restoredCount === 'number' && result.skippedCount > 0
+  if (allEmailStore.searchParams.status === 'spam' && !partial) {
+    sysEmailScroll.value.refreshList()
+  }
 }
 
 

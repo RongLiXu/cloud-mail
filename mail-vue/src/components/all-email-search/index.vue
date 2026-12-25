@@ -113,6 +113,7 @@ const statusOptions = computed(() => [
   {label: t('received'), value: 'receive'},
   {label: t('sent'), value: 'send'},
   {label: t('selectDeleted'), value: 'delete'},
+  {label: t('spamMail'), value: 'spam'},
   {label: t('noRecipientTitle'), value: 'noone'},
 ])
 

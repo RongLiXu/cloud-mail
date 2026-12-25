@@ -78,6 +78,7 @@ const zh = {
 	notAdmin: '输入的邮箱不是管理员邮箱',
 	emailExistDatabase: '有邮箱已存在数据库中',
 	notConfigOss: '对象存储未配置',
+	spamRestoreLimit: '单次最多恢复50封邮件',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

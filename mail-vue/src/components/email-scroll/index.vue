@@ -15,7 +15,8 @@
         <Icon v-perm="'email:delete'" class="icon delete" icon="uiw:delete" width="16" height="16"
               v-if="getSelectedMailsIds().length > 0"
               @click="handleDelete"/>
-        <Icon v-perm="'email:delete'" v-if="getSelectedMailsIds().length > 0 && props.emailRestore" class="icon" icon="mdi:email-check-outline" width="21" height="21"
+        <Icon v-perm="'email:delete'" v-if="canRestoreSelected && props.emailRestore" class="icon" icon="mdi:email-check-outline" width="21" height="21"
+              :title="t('restoreToInbox')"
               @click="handleRestore"/>
         <Icon v-perm="'email:delete'" class="icon delete" icon="fluent:mail-read-20-regular" width="21" height="21"
               v-if="getSelectedMailsIds().length > 0 && showUnread"
@@ -65,7 +66,7 @@
                     </el-tooltip>
                     <div class="del-status" v-if="item.isDel && item.status !== 6">
                       <el-tooltip effect="dark" :content="item.isDelContent">
-                        <Icon class="icon" icon="mdi:email-remove" width="20" height="20"/>
+                        <Icon class="icon" :icon="item.isDel === EmailDelEnum.SPAM ? 'mdi:email-alert-outline' : 'mdi:email-remove'" width="20" height="20"/>
                       </el-tooltip>
                     </div>
                   </div>
@@ -85,6 +86,7 @@
                   <div class="email-text">
                     <span class="email-subject" :style="(item.unread === EmailUnreadEnum.UNREAD && showUnread)  ? 'font-weight: bold' : ''">
                       <div class="unread" v-if="!isMobile && (item.unread === EmailUnreadEnum.UNREAD && showUnread) "/>
+                      <el-tag v-if="item.isDel === EmailDelEnum.SPAM" class="spam-tag" type="warning" size="small" disable-transitions>{{ t('spamMail') }}</el-tag>
                       <span v-if="item.code" class="code-tag" @click.stop="copyCode(item.code)">[{{ t('codeLabel') }}{{ item.code }}]</span>
                       <span class="subject-text">
                         <slot name="subject" :email="item" >
@@ -222,6 +224,14 @@
               </div>
             </template>
           </el-dropdown-item>
+          <el-dropdown-item v-if="rightClickEmail.isDel === EmailDelEnum.SPAM && props.emailRestore" @click="handleRestoreOne(rightClickEmail)">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:email-check-outline" width="20" height="20" />
+                <span>{{ t('restoreToInbox') }}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
           <el-dropdown-item @click="rightDelete(rightClickEmail.emailId)">
             <template #default>
               <div class="right-dropdown-item">
@@ -246,7 +256,8 @@ import {useSettingStore} from "@/store/setting.js";
 import {sleep} from "@/utils/time-utils.js"
 import {fromNow} from "@/utils/day.js";
 import {useI18n} from "vue-i18n";
-import {EmailUnreadEnum} from "@/enums/email-enum.js";
+import {EmailDelEnum, EmailUnreadEnum} from "@/enums/email-enum.js";
+import {buildRestoreFeedback, MAX_RESTORE_COUNT, normalizeRestoreResult} from "@/utils/spam-utils.js";
 import { UseVirtualList } from '@vueuse/components'
 import { useScroll } from '@vueuse/core'
 
@@ -305,7 +316,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['jump', 'refresh-before', 'refresh-success', 'delete-draft', 'right-search'])
+const emit = defineEmits(['jump', 'refresh-before', 'refresh-success', 'delete-draft', 'right-search', 'restore-success'])
 
 const {t} = useI18n()
 const settingStore = useSettingStore()
@@ -338,6 +349,14 @@ const rightClickEmail = ref({});
 const MAX_SELECT_COUNT = 95;
 const checkedEmailCount = ref(0);
 const isSelectMax = computed(() => checkedEmailCount.value >= MAX_SELECT_COUNT);
+const selectedSpamIds = computed(() => emailList
+    .filter(item => item.checked && item.isDel === EmailDelEnum.SPAM)
+    .map(item => item.emailId));
+const selectedMailsIds = computed(() => emailList
+    .filter(item => item.checked)
+    .map(item => item.emailId));
+const canRestoreSelected = computed(() => selectedSpamIds.value.length > 0 &&
+    selectedSpamIds.value.length === selectedMailsIds.value.length);
 let timer = null
 const position = ref(
     DOMRect.fromRect({
@@ -702,20 +721,75 @@ function handleDelete() {
   })
 }
 
+function applyRestoreSuccess(emailIds, result) {
+  const normalized = normalizeRestoreResult(result)
+  if (normalized && normalized.restoredCount <= 0) {
+    refreshList()
+    return
+  }
+  if (normalized && normalized.skippedCount > 0) {
+    refreshList()
+    emit('restore-success', emailIds, result)
+    return
+  }
+  if (props.type === 'spam') {
+    emailStore.deleteIds = emailIds;
+    emit('restore-success', emailIds, result)
+    return;
+  }
+  emailList.forEach(item => {
+    if (emailIds.includes(item.emailId)) {
+      item.isDel = EmailDelEnum.NORMAL;
+      item.isDelContent = '';
+      item.checked = false;
+    }
+  });
+  updateCheckStatus();
+  emit('restore-success', emailIds, result);
+}
+
+function showRestoreFeedback(result) {
+  const feedback = buildRestoreFeedback(t, result)
+  ElMessage({
+    message: feedback.message,
+    type: feedback.type,
+    plain: true
+  })
+}
+
 function handleRestore() {
+  const emailIds = selectedSpamIds.value;
+  if (!emailIds.length || emailIds.length !== selectedMailsIds.value.length) return;
+  if (emailIds.length > MAX_RESTORE_COUNT) {
+    ElMessage({
+      message: t('restoreLimitMsg', { max: MAX_RESTORE_COUNT }),
+      type: 'warning',
+      plain: true
+    })
+    return;
+  }
   ElMessageBox.confirm(t('restoreSpamConfirm'), {
     confirmButtonText: t('confirm'),
     cancelButtonText: t('cancel'),
     type: 'warning'
   }).then(() => {
-    const emailIds = getSelectedMailsIds();
-    props.emailRestore(emailIds.join(',')).then(() => {
-      ElMessage({
-        message: t('restoreSuccessMsg'),
-        type: 'success',
-        plain: true
-      })
-      emailStore.deleteIds = emailIds;
+    props.emailRestore(emailIds).then(result => {
+      showRestoreFeedback(result)
+      applyRestoreSuccess(emailIds, result);
+    })
+  })
+}
+
+function handleRestoreOne(email) {
+  if (!email?.emailId || !props.emailRestore) return;
+  ElMessageBox.confirm(t('restoreSpamSingleConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => {
+    props.emailRestore([email.emailId]).then(result => {
+      showRestoreFeedback(result)
+      applyRestoreSuccess([email.emailId], result);
     })
   })
 }
@@ -922,8 +996,12 @@ function handleList(list) {
       7: { icon: 'ic:round-mark-email-read', color: '#FBBD08', content: t('noRecipient') },
     };
 
-    if (email.isDel) {
+    if (email.isDel === EmailDelEnum.SPAM) {
+      email.isDelContent = t('spamMail');
+    } else if (email.isDel) {
       email.isDelContent = t('selectDeleted');
+    } else {
+      email.isDelContent = '';
     }
     email.statusIcon = statusIconMap[email.status];
     applyHighlight(email);
@@ -1264,6 +1342,12 @@ function renderHighlight(value) {
         @media (min-width: 1367px) {
           padding-left: 5px;
         }
+      }
+
+      .spam-tag {
+        flex: 0 0 auto;
+        height: 20px;
+        padding: 0 6px;
       }
 
       .code-tag {

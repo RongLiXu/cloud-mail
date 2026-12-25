@@ -8,8 +8,8 @@ import userContext from '../security/user-context';
 
 //恢复垃圾箱邮件
 app.put('/spam/restore', async (c) => {
-	await emailService.spamRestore(c, await c.req.json(), userContext.getUserId(c));
-	return c.json(result.ok());
+	const restoreResult = await emailService.spamRestore(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(restoreResult));
 })
 
 //永久删除垃圾箱邮件
